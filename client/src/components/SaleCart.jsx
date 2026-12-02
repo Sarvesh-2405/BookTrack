@@ -11,6 +11,7 @@ import {
   Phone,
   ChevronDown,
   ChevronUp,
+  X,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -27,7 +28,7 @@ const PAYMENT_ICONS = {
   OTHER: Wallet,
 };
 
-export default function SaleCart({ onSaleCompleted }) {
+export default function SaleCart({ onSaleCompleted, onClose }) {
   const { shop } = useAuth();
   const { showToast } = useToast();
   const {
@@ -96,15 +97,27 @@ export default function SaleCart({ onSaleCompleted }) {
             </p>
           </div>
         </div>
-        {items.length > 0 && (
-          <button
-            type="button"
-            onClick={clearCart}
-            className="text-xs font-semibold text-red-600 hover:text-red-700 px-2.5 py-1 rounded-lg hover:bg-red-50 transition"
-          >
-            Clear Cart
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={clearCart}
+              className="text-xs font-semibold text-red-600 hover:text-red-700 px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition whitespace-nowrap"
+            >
+              Clear
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-charcoal transition"
+              aria-label="Close cart"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -128,7 +141,7 @@ export default function SaleCart({ onSaleCompleted }) {
                     {coverUrl ? (
                       <img src={coverUrl} alt={item.title} className="w-full h-full object-cover" />
                     ) : (
-                      <BookCoverPlaceholder title={item.title} language={item.language} />
+                      <BookCoverPlaceholder title={item.title} mini />
                     )}
                   </div>
 

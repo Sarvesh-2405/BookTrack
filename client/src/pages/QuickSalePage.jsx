@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { ShoppingBag, X, BookOpen, Mic } from 'lucide-react';
+import { ShoppingBag, BookOpen, Mic } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -169,16 +169,11 @@ export default function QuickSalePage() {
       {/* Mobile Bottom Sheet Sale Cart */}
       {mobileCartOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex items-end bg-black/50">
-          <div className="w-full max-h-[90vh] overflow-y-auto rounded-t-3xl bg-white animate-fade-up relative">
-            <button
-              type="button"
-              onClick={() => setMobileCartOpen(false)}
-              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-gray-100 text-charcoal"
-              aria-label="Close cart"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <SaleCart onSaleCompleted={handleSaleCompleted} />
+          <div className="w-full max-h-[90vh] overflow-y-auto rounded-t-3xl bg-white animate-fade-up">
+            <SaleCart
+              onSaleCompleted={handleSaleCompleted}
+              onClose={() => setMobileCartOpen(false)}
+            />
           </div>
         </div>
       )}
