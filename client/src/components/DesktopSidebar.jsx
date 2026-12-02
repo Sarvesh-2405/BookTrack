@@ -1,29 +1,15 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  BookOpen,
-  ShoppingBag,
-  History,
-  BarChart3,
-  Settings,
-  LogOut,
-  Library,
-} from 'lucide-react';
+import { LogOut, Library, ArrowUpDown } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { NAV_ICONS, useNavigationConfig } from '../context/NavigationContext';
 
-const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/books', label: 'Books & Inventory', icon: BookOpen },
-  { to: '/quick-sale', label: 'Quick Sale', icon: ShoppingBag, showCartBadge: true },
-  { to: '/sales', label: 'Sales History', icon: History },
-  { to: '/reports', label: 'Reports & Export', icon: BarChart3 },
-  { to: '/settings', label: 'Settings', icon: Settings },
-];
-
-export default function DesktopSidebar() {
+export default function DesktopSidebar({ onOpenReorder }) {
   const { user, shop, logout } = useAuth();
   const { totals } = useCart();
+  const { navItems, reorderItems } = useNavigationConfig();
+  const [dragIdx, setDragIdx] = useState(null);
 
   return (
     <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-forest-900 text-cream-50 border-r border-forest-950 z-30 no-print">
@@ -36,9 +22,7 @@ export default function DesktopSidebar() {
             <h1 className="font-display text-lg font-bold tracking-tight text-white leading-tight">
               BookTrack
             </h1>
-            <p className="text-[11px] text-forest-200 truncate">
-              Every Book. Every Sale.
-            </p>
+            <p className="text-[11px] text-forest-200 truncate">Every Book. Every Sale.</p>
           </div>
         </div>
 
@@ -50,31 +34,61 @@ export default function DesktopSidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
+      <div className="px-4 pt-3 pb-1 flex items-center justify-between">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-forest-300">
+          Menu
+        </span>
+        {onOpenReorder && (
+          <button
+            type="button"
+            onClick={onOpenReorder}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-saffron-300 hover:text-saffron-200"
+            title="Reorder menu items"
+          >
+            <ArrowUpDown className="w-3 h-3" />
+            Reorder
+          </button>
+        )}
+      </div>
+
+      <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
+        {navItems.map((item, idx) => {
+          const Icon = NAV_ICONS[item.iconKey];
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
-                  isActive
-                    ? 'bg-saffron-400 text-forest-950 shadow-sm'
-                    : 'text-cream-100/85 hover:bg-white/10 hover:text-white'
-                }`
-              }
+            <div
+              key={item.id}
+              draggable
+              onDragStart={() => setDragIdx(idx)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (dragIdx !== null && dragIdx !== idx) {
+                  reorderItems(dragIdx, idx);
+                }
+                setDragIdx(null);
+              }}
+              onDragEnd={() => setDragIdx(null)}
             >
-              <span className="flex items-center gap-3">
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </span>
-              {item.showCartBadge && totals.totalItems > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-forest-950 text-saffron-300">
-                  {totals.totalItems}
+              <NavLink
+                to={item.to}
+                className={({ isActive }) =>
+                  `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    isActive
+                      ? 'bg-saffron-400 text-forest-950 shadow-sm'
+                      : 'text-cream-100/85 hover:bg-white/10 hover:text-white'
+                  }`
+                }
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
                 </span>
-              )}
-            </NavLink>
+                {item.showCartBadge && totals.totalItems > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-forest-950 text-saffron-300">
+                    {totals.totalItems}
+                  </span>
+                )}
+              </NavLink>
+            </div>
           );
         })}
       </nav>

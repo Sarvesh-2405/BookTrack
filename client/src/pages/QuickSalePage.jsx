@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { ShoppingBag, X, BookOpen, Mic } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +10,6 @@ import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
 import SaleCart from '../components/SaleCart';
 import ReceiptModal from '../components/ReceiptModal';
-import VoiceSaleModal from '../components/VoiceSaleModal';
 import EmptyState from '../components/EmptyState';
 import { CardGridSkeleton } from '../components/LoadingSkeleton';
 
@@ -17,6 +17,7 @@ export default function QuickSalePage() {
   const { shop } = useAuth();
   const { totals } = useCart();
   const { showToast } = useToast();
+  const { openVoiceModal } = useOutletContext() || {};
 
   const [books, setBooks] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -26,7 +27,6 @@ export default function QuickSalePage() {
   const [categoryId, setCategoryId] = useState('');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState(null);
-  const [voiceOpen, setVoiceOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 220);
@@ -79,7 +79,7 @@ export default function QuickSalePage() {
           />
           <button
             type="button"
-            onClick={() => setVoiceOpen(true)}
+            onClick={() => openVoiceModal && openVoiceModal()}
             className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-900 active:scale-95 text-white text-xs sm:text-sm font-bold shadow-sm border border-forest-700 shrink-0 transition"
             title="Add books by voice command"
           >
@@ -192,8 +192,6 @@ export default function QuickSalePage() {
           setSearch('');
         }}
       />
-
-      <VoiceSaleModal open={voiceOpen} onClose={() => setVoiceOpen(false)} />
     </div>
   );
 }

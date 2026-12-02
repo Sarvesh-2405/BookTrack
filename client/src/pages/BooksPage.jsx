@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import {
   Plus,
   LayoutGrid,
@@ -9,6 +9,7 @@ import {
   PackagePlus,
   Pencil,
   BookOpen,
+  Mic,
 } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +30,7 @@ export default function BooksPage() {
   const { shop } = useAuth();
   const { totals, addItem, updateQuantity, getItemQuantity } = useCart();
   const { showToast } = useToast();
+  const { openVoiceModal } = useOutletContext() || {};
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [books, setBooks] = useState([]);
@@ -102,42 +104,61 @@ export default function BooksPage() {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {/* Sticky Search & Primary Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <SearchBar
-          value={search}
-          onChange={setSearch}
-          placeholder="Search book title, author, or ISBN..."
-          className="flex-1"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 flex-1">
+          <SearchBar
+            value={search}
+            onChange={setSearch}
+            placeholder="Search book title, author, or ISBN..."
+            className="flex-1"
+          />
+          {openVoiceModal && (
+            <button
+              type="button"
+              onClick={openVoiceModal}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-saffron-100 hover:bg-saffron-200 text-forest-950 border border-saffron-300 text-xs font-bold shadow-sm shrink-0 transition active:scale-95"
+              title="Add book using voice command"
+            >
+              <Mic className="w-4 h-4 text-forest-900" />
+              <span className="hidden md:inline">Voice</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2 justify-between sm:justify-end">
-          <div className="inline-flex bg-white border border-surface-border rounded-xl p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`p-2 rounded-lg transition ${
-                viewMode === 'grid'
-                  ? 'bg-forest-800 text-white'
-                  : 'text-charcoal-muted hover:text-charcoal'
-              }`}
-              title="Grid view"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`p-2 rounded-lg transition ${
-                viewMode === 'list'
-                  ? 'bg-forest-800 text-white'
-                  : 'text-charcoal-muted hover:text-charcoal'
-              }`}
-              title="List view"
-            >
-              <List className="w-4 h-4" />
-            </button>
+          <div className="flex items-center gap-2.5">
+            <div className="inline-flex bg-white border border-surface-border rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 sm:p-2 rounded-lg transition ${
+                  viewMode === 'grid'
+                    ? 'bg-forest-800 text-white'
+                    : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+                title="Grid view"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`p-1.5 sm:p-2 rounded-lg transition ${
+                  viewMode === 'list'
+                    ? 'bg-forest-800 text-white'
+                    : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+                title="List view"
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
+
+            <span className="text-xs font-semibold text-charcoal-muted sm:hidden">
+              {pagination.total} {pagination.total === 1 ? 'book' : 'books'}
+            </span>
           </div>
 
           <button
@@ -146,7 +167,7 @@ export default function BooksPage() {
               setEditingBook(null);
               setBookModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-sm font-bold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 sm:py-2.5 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs sm:text-sm font-bold shadow-sm transition"
           >
             <Plus className="w-4 h-4" />
             <span>Add Book</span>
@@ -155,20 +176,20 @@ export default function BooksPage() {
       </div>
 
       {/* Category Chips (Blinkit/Zepto style horizontal strip) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
         <button
           type="button"
           onClick={() => {
             setCategoryId('');
             setPage(1);
           }}
-          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
             categoryId === ''
               ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
               : 'bg-white text-charcoal border-surface-border hover:bg-cream-50'
           }`}
         >
-          All Categories
+          All
         </button>
         {categories.map((cat) => (
           <button
@@ -178,7 +199,7 @@ export default function BooksPage() {
               setCategoryId(cat.id);
               setPage(1);
             }}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
               categoryId === cat.id
                 ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
                 : 'bg-white text-charcoal border-surface-border hover:bg-cream-50'
@@ -189,48 +210,46 @@ export default function BooksPage() {
         ))}
       </div>
 
-      {/* Filters & Sort Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-surface-border rounded-2xl p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={language}
-            onChange={(e) => {
-              setLanguage(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
-          >
-            <option value="">All Languages</option>
-            {languageFilterOptions.map((lang) => (
-              <option key={lang} value={lang}>
-                {lang}
-              </option>
-            ))}
-          </select>
+      {/* Filters & Sort Row - Evenly Aligned on Mobile & Desktop */}
+      <div className="bg-white border border-surface-border rounded-2xl p-2.5 sm:p-3 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
+        <select
+          value={language}
+          onChange={(e) => {
+            setLanguage(e.target.value);
+            setPage(1);
+          }}
+          className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+        >
+          <option value="">All Languages</option>
+          {languageFilterOptions.map((lang) => (
+            <option key={lang} value={lang}>
+              {lang}
+            </option>
+          ))}
+        </select>
 
-          <select
-            value={stockStatus}
-            onChange={(e) => {
-              setStockStatus(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
-          >
-            <option value="all">All Stock Status</option>
-            <option value="available">Available Only</option>
-            <option value="low_stock">Low Stock</option>
-            <option value="out_of_stock">Out of Stock</option>
-          </select>
-        </div>
+        <select
+          value={stockStatus}
+          onChange={(e) => {
+            setStockStatus(e.target.value);
+            setPage(1);
+          }}
+          className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+        >
+          <option value="all">All Stock</option>
+          <option value="available">Available</option>
+          <option value="low_stock">Low Stock</option>
+          <option value="out_of_stock">Out of Stock</option>
+        </select>
 
-        <div className="flex items-center gap-2 ml-auto">
-          <span className="text-xs text-charcoal-light hidden sm:inline">
+        <div className="col-span-2 sm:col-span-1 sm:ml-auto flex items-center gap-2">
+          <span className="hidden sm:inline text-xs font-medium text-charcoal-light">
             {pagination.total} {pagination.total === 1 ? 'book' : 'books'}
           </span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+            className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
           >
             <option value="newest">Sort: Newest</option>
             <option value="title_asc">Name: A → Z</option>
@@ -266,7 +285,7 @@ export default function BooksPage() {
           }
         />
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
           {books.map((book) => (
             <BookCard
               key={book.id}

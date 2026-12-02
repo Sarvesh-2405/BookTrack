@@ -49,33 +49,33 @@ export default function BookCard({
   const coverUrl = getBookCoverUrl(book.coverImage);
 
   return (
-    <div className="group bg-white border border-surface-border rounded-2xl p-2.5 sm:p-3 shadow-card hover:shadow-card-hover transition flex flex-col justify-between">
+    <div className="group bg-white border border-surface-border rounded-2xl p-2 sm:p-2.5 shadow-card hover:shadow-card-hover transition flex flex-col justify-between">
       <div>
-        <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-cream-50 mb-2.5 border border-cream-200/70">
+        <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-cream-50 mb-2 border border-cream-200/70">
           {coverUrl ? (
             <img
               src={coverUrl}
               alt={book.title}
-              className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
+              className="w-full h-full object-contain bg-cream-50 group-hover:scale-[1.03] transition duration-300"
               loading="lazy"
             />
           ) : (
-            <BookCoverPlaceholder title={book.title} language={activeVariant.language} />
+            <BookCoverPlaceholder title={book.title} />
           )}
 
           {book.category?.name && (
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-white/90 backdrop-blur-sm text-[10px] font-semibold text-forest-900 shadow-sm">
+            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-white/95 backdrop-blur-sm text-[10px] font-semibold text-forest-900 shadow-sm max-w-[56%] truncate">
               {book.category.name}
             </span>
           )}
 
-          <div className="absolute top-2 right-2 flex gap-1">
+          <div className="absolute top-1.5 right-1.5 flex gap-1">
             {onQuickStock && (
               <button
                 type="button"
                 onClick={() => onQuickStock(book, activeVariant)}
                 title="Quick stock update"
-                className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-forest-800 shadow-sm transition"
+                className="p-1 rounded-lg bg-white/95 hover:bg-white text-forest-800 shadow-sm transition"
               >
                 <PackagePlus className="w-3.5 h-3.5" />
               </button>
@@ -85,7 +85,7 @@ export default function BookCard({
                 type="button"
                 onClick={() => onEdit(book)}
                 title="Edit book"
-                className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-charcoal shadow-sm transition"
+                className="p-1 rounded-lg bg-white/95 hover:bg-white text-charcoal shadow-sm transition"
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
@@ -94,50 +94,42 @@ export default function BookCard({
         </div>
 
         <h3
-          className="font-semibold text-sm text-charcoal leading-snug line-clamp-2 min-h-[2.4rem]"
+          className="font-bold text-xs sm:text-sm text-charcoal leading-snug line-clamp-2"
           title={book.title}
         >
           {book.title}
         </h3>
-        {book.author ? (
-          <p className="text-xs text-charcoal-light truncate mt-0.5">{book.author}</p>
-        ) : (
-          <p className="text-xs text-transparent select-none mt-0.5">-</p>
+        {book.author && (
+          <p className="text-[11px] text-charcoal-light truncate mt-0.5">{book.author}</p>
         )}
 
-        <div className="mt-2">
-          <LanguageSelector
-            variants={book.variants}
-            selectedVariantId={activeVariant.id}
-            onSelect={setSelectedVariantId}
-          />
-        </div>
-
-        <div className="mt-2 flex items-center justify-between gap-1">
-          <StockStatusBadge
-            stockQuantity={activeVariant.stockQuantity}
-            lowStockThreshold={activeVariant.lowStockThreshold}
-            compact
-          />
-          {activeVariant.edition && (
-            <span className="text-[10px] text-charcoal-light truncate max-w-[55%]">
-              {activeVariant.edition}
-            </span>
-          )}
+        <div className="mt-2 flex items-center justify-between gap-1.5">
+          <div className="min-w-0 flex-1">
+            <LanguageSelector
+              variants={book.variants}
+              selectedVariantId={activeVariant.id}
+              onSelect={setSelectedVariantId}
+            />
+          </div>
+          <div className="shrink-0">
+            <StockStatusBadge
+              stockQuantity={activeVariant.stockQuantity}
+              lowStockThreshold={activeVariant.lowStockThreshold}
+              compact
+            />
+          </div>
         </div>
       </div>
 
-      <div className="mt-3 pt-2.5 border-t border-surface-border flex items-center justify-between gap-2">
-        <div>
-          <span className="block text-base font-bold text-charcoal leading-none">
-            {formatCurrency(activeVariant.sellingPrice, shop?.currency)}
-          </span>
-        </div>
+      <div className="mt-2 pt-2 border-t border-surface-border flex items-center justify-between gap-1.5">
+        <span className="text-sm sm:text-base font-extrabold text-charcoal leading-none">
+          {formatCurrency(activeVariant.sellingPrice, shop?.currency)}
+        </span>
 
         <AddToSaleButton
           stockQuantity={activeVariant.stockQuantity}
           cartQuantity={cartQty}
-          compact={compact}
+          compact
           onAdd={() => addItem(book, activeVariant, 1)}
           onUpdateQty={(next) => updateQuantity(activeVariant.id, next)}
         />

@@ -107,7 +107,7 @@ export default function VoiceSaleModal({ open, onClose }) {
     [buildCartQuantityMap, showToast]
   );
 
-  const startListening = useCallback(() => {
+  const startListening = useCallback((langOverride) => {
     const SpeechRecognition = getSpeechRecognitionCtor();
     if (!SpeechRecognition) {
       setMicError('Voice recognition is not supported in this browser. Type your command below.');
@@ -122,7 +122,7 @@ export default function VoiceSaleModal({ open, onClose }) {
 
     try {
       const recognition = new SpeechRecognition();
-      recognition.lang = speechLang;
+      recognition.lang = typeof langOverride === 'string' ? langOverride : speechLang;
       recognition.interimResults = true;
       recognition.continuous = false;
       recognition.maxAlternatives = 1;
@@ -306,7 +306,12 @@ export default function VoiceSaleModal({ open, onClose }) {
                   <button
                     key={lang.code}
                     type="button"
-                    onClick={() => setSpeechLang(lang.code)}
+                    onClick={() => {
+                      setSpeechLang(lang.code);
+                      if (listening) {
+                        startListening(lang.code);
+                      }
+                    }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
                       speechLang === lang.code
                         ? 'bg-forest-800 text-white border-forest-800'
@@ -330,7 +335,7 @@ export default function VoiceSaleModal({ open, onClose }) {
                   )}
                   <button
                     type="button"
-                    onClick={listening ? stopListening : startListening}
+                    onClick={() => (listening ? stopListening() : startListening())}
                     className={`relative z-10 w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition active:scale-95 ${
                       listening
                         ? 'bg-red-600 hover:bg-red-700 text-white'

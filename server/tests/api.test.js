@@ -59,7 +59,15 @@ test.after(async () => {
   });
   const userIds = users.map((u) => u.id);
   if (userIds.length > 0) {
-    await prisma.shop.deleteMany({ where: { ownerUserId: { in: userIds } } });
+    const shops = await prisma.shop.findMany({
+      where: { ownerUserId: { in: userIds } },
+      select: { id: true },
+    });
+    const shopIds = shops.map((s) => s.id);
+    if (shopIds.length > 0) {
+      await prisma.sale.deleteMany({ where: { shopId: { in: shopIds } } });
+      await prisma.shop.deleteMany({ where: { id: { in: shopIds } } });
+    }
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   }
   await prisma.$disconnect();
