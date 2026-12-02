@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   User,
   Phone,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +47,9 @@ export default function SaleCart({ onSaleCompleted }) {
   } = useCart();
 
   const [submitting, setSubmitting] = useState(false);
+  const [showExtras, setShowExtras] = useState(
+    Boolean(customerName || customerPhone || Number(discount) > 0)
+  );
 
   const handleCompleteSale = async () => {
     if (items.length === 0) {
@@ -158,29 +163,64 @@ export default function SaleCart({ onSaleCompleted }) {
             })}
           </div>
 
-          <div className="p-4 border-t border-surface-border space-y-3.5 bg-cream-50/60 rounded-b-2xl">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="relative">
-                <User className="w-3.5 h-3.5 text-charcoal-light absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Customer name (opt.)"
-                  className="w-full pl-8 pr-2.5 py-2 bg-white border border-surface-border rounded-xl text-xs focus:outline-none focus:border-forest-600"
-                />
+          <div className="p-4 border-t border-surface-border space-y-3 bg-cream-50/60 rounded-b-2xl">
+            <button
+              type="button"
+              onClick={() => setShowExtras((s) => !s)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-surface-border text-xs font-semibold text-forest-800 hover:bg-cream-50 transition"
+            >
+              <span>
+                {customerName || customerPhone || Number(discount) > 0
+                  ? 'Customer / Discount Added'
+                  : '+ Add Customer / Discount (Optional)'}
+              </span>
+              {showExtras ? (
+                <ChevronUp className="w-4 h-4 text-charcoal-light" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-charcoal-light" />
+              )}
+            </button>
+
+            {showExtras && (
+              <div className="space-y-2.5 p-3 rounded-xl bg-white border border-surface-border animate-fade-up">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="relative">
+                    <User className="w-3.5 h-3.5 text-charcoal-light absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Customer name"
+                      className="w-full pl-8 pr-2.5 py-2 bg-cream-50/50 border border-surface-border rounded-xl text-xs focus:outline-none focus:border-forest-600"
+                    />
+                  </div>
+                  <div className="relative">
+                    <Phone className="w-3.5 h-3.5 text-charcoal-light absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="Phone"
+                      className="w-full pl-8 pr-2.5 py-2 bg-cream-50/50 border border-surface-border rounded-xl text-xs focus:outline-none focus:border-forest-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-charcoal-muted">
+                  <span className="font-semibold">Discount (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max={totals.subtotal}
+                    step="1"
+                    value={discount || ''}
+                    onChange={(e) => setDiscount(e.target.value)}
+                    placeholder="0"
+                    className="w-24 text-right px-2.5 py-1.5 bg-cream-50/50 border border-surface-border rounded-lg text-xs font-semibold text-charcoal focus:outline-none focus:border-forest-600"
+                  />
+                </div>
               </div>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-charcoal-light absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="tel"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="Phone (opt.)"
-                  className="w-full pl-8 pr-2.5 py-2 bg-white border border-surface-border rounded-xl text-xs focus:outline-none focus:border-forest-600"
-                />
-              </div>
-            </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-charcoal-muted mb-1.5">
@@ -209,30 +249,26 @@ export default function SaleCart({ onSaleCompleted }) {
               </div>
             </div>
 
-            <div className="space-y-1.5 text-xs pt-1">
-              <div className="flex justify-between text-charcoal-muted">
-                <span>Subtotal ({totals.totalItems} items)</span>
-                <span className="font-semibold text-charcoal">
-                  {formatCurrency(totals.subtotal, shop?.currency)}
+            <div className="space-y-1 text-xs pt-1">
+              {Number(totals.discount) > 0 && (
+                <>
+                  <div className="flex justify-between text-charcoal-muted">
+                    <span>Subtotal ({totals.totalItems} items)</span>
+                    <span className="font-semibold text-charcoal">
+                      {formatCurrency(totals.subtotal, shop?.currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-forest-700">
+                    <span>Discount</span>
+                    <span>-{formatCurrency(totals.discount, shop?.currency)}</span>
+                  </div>
+                </>
+              )}
+
+              <div className="flex justify-between items-center pt-1.5 border-t border-surface-border">
+                <span className="text-sm font-bold text-charcoal">
+                  Total ({totals.totalItems} {totals.totalItems === 1 ? 'book' : 'books'})
                 </span>
-              </div>
-
-              <div className="flex items-center justify-between text-charcoal-muted">
-                <span>Discount (₹)</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={totals.subtotal}
-                  step="1"
-                  value={discount || ''}
-                  onChange={(e) => setDiscount(e.target.value)}
-                  placeholder="0"
-                  className="w-24 text-right px-2 py-1 bg-white border border-surface-border rounded-lg text-xs font-semibold text-charcoal focus:outline-none focus:border-forest-600"
-                />
-              </div>
-
-              <div className="flex justify-between items-center pt-2 border-t border-surface-border">
-                <span className="text-sm font-bold text-charcoal">Final Amount</span>
                 <span className="text-xl font-extrabold text-forest-800">
                   {formatCurrency(totals.finalAmount, shop?.currency)}
                 </span>

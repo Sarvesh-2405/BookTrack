@@ -1,4 +1,4 @@
-import { X, Printer, Download, RotateCcw, Ban } from 'lucide-react';
+import { X, Printer, Download, RotateCcw, Ban, MessageCircle } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
@@ -107,6 +107,37 @@ export default function ReceiptModal({
     });
 
     doc.save(`${sale.receiptNumber}.pdf`);
+  };
+
+  const handleShareWhatsApp = () => {
+    const lines = [
+      `*${shopInfo?.shopName || 'BookTrack Stall'}*`,
+      `Receipt: ${sale.receiptNumber}`,
+      `Date: ${formatDateTime(sale.createdAt)}`,
+      '',
+      ...(sale.items || []).map(
+        (it) =>
+          `• ${it.bookTitleSnapshot} (${it.languageSnapshot}) × ${it.quantity} = ${formatCurrency(
+            it.subtotal,
+            currency
+          )}`
+      ),
+      '',
+      ...(Number(sale.discount) > 0
+        ? [`Discount: -${formatCurrency(sale.discount, currency)}`]
+        : []),
+      `*Total: ${formatCurrency(sale.totalAmount, currency)}* (${sale.paymentMethod})`,
+      '',
+      'Thank you for visiting!',
+    ];
+    const encoded = encodeURIComponent(lines.join('\n'));
+    const digits = (sale.customerPhone || '').replace(/\D/g, '');
+    const phonePath =
+      digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : '';
+    const url = phonePath
+      ? `https://wa.me/${phonePath}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const canModify = sale.status === 'COMPLETED' || sale.status === 'PARTIALLY_RETURNED';
@@ -242,6 +273,14 @@ export default function ReceiptModal({
             >
               <Download className="w-3.5 h-3.5" />
               PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              WhatsApp
             </button>
           </div>
 

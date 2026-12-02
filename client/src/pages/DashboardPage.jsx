@@ -10,6 +10,9 @@ import {
   Plus,
   ArrowRight,
   TrendingUp,
+  CheckCircle2,
+  Circle,
+  X,
 } from 'lucide-react';
 import { dashboardApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +33,13 @@ export default function DashboardPage() {
   const [chartRange, setChartRange] = useState('daily');
   const [loading, setLoading] = useState(true);
   const [stockModalData, setStockModalData] = useState(null);
+  const [guideDismissed, setGuideDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('booktrack_guide_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -68,6 +78,19 @@ export default function DashboardPage() {
   const closing = summary?.dailyClosingSummary || {};
   const currency = shop?.currency || 'INR';
 
+  const hasBooks = (cards.totalBooks ?? 0) > 0;
+  const hasSales = (summary?.recentSales?.length ?? 0) > 0;
+  const showQuickStart = !guideDismissed && (!hasBooks || !hasSales);
+
+  const handleDismissGuide = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem('booktrack_guide_dismissed', '1');
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Welcome & Quick Action Banner */}
@@ -101,6 +124,87 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* First-time Seller Getting Started Card */}
+      {showQuickStart && (
+        <div className="bg-cream-50 border border-saffron-200 rounded-2xl p-4 sm:p-5 shadow-card animate-fade-up">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-forest-900">
+                Quick Start Guide (3 Easy Steps)
+              </h3>
+              <p className="text-xs text-charcoal-muted mt-0.5">
+                Set up your stall in under a minute
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissGuide}
+              className="p-1 rounded-lg text-charcoal-light hover:bg-cream-200"
+              aria-label="Dismiss guide"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <Link
+              to="/books?action=add"
+              className={`p-3 rounded-xl border flex items-center gap-3 transition ${
+                hasBooks
+                  ? 'bg-forest-50/70 border-forest-200'
+                  : 'bg-white border-surface-border hover:border-forest-500'
+              }`}
+            >
+              {hasBooks ? (
+                <CheckCircle2 className="w-5 h-5 text-forest-700 shrink-0" />
+              ) : (
+                <Circle className="w-5 h-5 text-saffron-500 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-charcoal">1. Add your first book</p>
+                <p className="text-[11px] text-charcoal-muted truncate">
+                  {hasBooks ? 'Done! Books added' : 'Title, language, price & stock'}
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/quick-sale"
+              className={`p-3 rounded-xl border flex items-center gap-3 transition ${
+                hasSales
+                  ? 'bg-forest-50/70 border-forest-200'
+                  : 'bg-white border-surface-border hover:border-forest-500'
+              }`}
+            >
+              {hasSales ? (
+                <CheckCircle2 className="w-5 h-5 text-forest-700 shrink-0" />
+              ) : (
+                <Circle className="w-5 h-5 text-saffron-500 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-charcoal">2. Record your first sale</p>
+                <p className="text-[11px] text-charcoal-muted truncate">
+                  {hasSales ? 'Done! Sale recorded' : 'Tap + Add or use Voice Sale'}
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/reports"
+              className="p-3 rounded-xl border bg-white border-surface-border hover:border-forest-500 flex items-center gap-3 transition"
+            >
+              <ArrowRight className="w-5 h-5 text-forest-700 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-charcoal">3. Export Excel reports</p>
+                <p className="text-[11px] text-charcoal-muted truncate">
+                  Download sales &amp; stock sheets
+                </p>
+              </div>
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* 6 Mandatory Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">

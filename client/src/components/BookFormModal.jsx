@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Trash2, Archive } from 'lucide-react';
+import { X, Plus, Trash2, Archive, ChevronDown, ChevronUp } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -42,6 +42,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +77,12 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
             }))
           : [createEmptyVariant(defaultThreshold)]
       );
+      const hasOptional =
+        Boolean(book.author || book.description) ||
+        (book.variants || []).some(
+          (v) => v.edition || v.purchaseCost !== null || v.isbn || v.sku
+        );
+      setShowMoreDetails(hasOptional);
     } else {
       setTitle('');
       setAuthor('');
@@ -85,6 +92,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
       setPreviewUrl(null);
       setRemoveCover(false);
       setVariants([createEmptyVariant(defaultThreshold)]);
+      setShowMoreDetails(false);
     }
   }, [open, book, defaultThreshold]);
 
@@ -253,17 +261,6 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-charcoal mb-1">Author Name</label>
-                <input
-                  type="text"
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                  placeholder="e.g. Gita Press / Author"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border text-sm focus:outline-none focus:border-forest-600"
-                />
-              </div>
-
-              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-semibold text-charcoal">Category</label>
                   <button
@@ -308,17 +305,53 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-charcoal mb-1">
-                  Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Short note about edition, binding, or contents..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-surface-border text-sm focus:outline-none focus:border-forest-600"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowMoreDetails((s) => !s)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-forest-800 hover:underline"
+                >
+                  {showMoreDetails ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                  <span>
+                    {showMoreDetails
+                      ? 'Hide Optional Details'
+                      : 'More Details (Author, Edition, ISBN, Cost — Optional)'}
+                  </span>
+                </button>
               </div>
+
+              {showMoreDetails && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-charcoal mb-1">
+                      Author Name
+                    </label>
+                    <input
+                      type="text"
+                      value={author}
+                      onChange={(e) => setAuthor(e.target.value)}
+                      placeholder="e.g. Gita Press / Author"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border text-sm focus:outline-none focus:border-forest-600"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-charcoal mb-1">
+                      Description (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Short note about edition, binding, or contents..."
+                      className="w-full px-3.5 py-2 rounded-xl border border-surface-border text-sm focus:outline-none focus:border-forest-600"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="pt-2 border-t border-surface-border space-y-3">
@@ -410,74 +443,80 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
-                          Edition (Opt.)
-                        </label>
-                        <input
-                          type="text"
-                          value={variant.edition}
-                          onChange={(e) => updateVariantField(idx, 'edition', e.target.value)}
-                          placeholder="Pocket / Hardcover"
-                          className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
-                        />
-                      </div>
+                      {showMoreDetails && (
+                        <>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
+                              Edition (Opt.)
+                            </label>
+                            <input
+                              type="text"
+                              value={variant.edition}
+                              onChange={(e) => updateVariantField(idx, 'edition', e.target.value)}
+                              placeholder="Pocket / Hardcover"
+                              className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
-                          Purchase Cost (Opt.)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={variant.purchaseCost}
-                          onChange={(e) => updateVariantField(idx, 'purchaseCost', e.target.value)}
-                          placeholder="95"
-                          className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
+                              Purchase Cost (Opt.)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={variant.purchaseCost}
+                              onChange={(e) =>
+                                updateVariantField(idx, 'purchaseCost', e.target.value)
+                              }
+                              placeholder="95"
+                              className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
-                          Low Stock Alert
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={variant.lowStockThreshold}
-                          onChange={(e) =>
-                            updateVariantField(idx, 'lowStockThreshold', e.target.value)
-                          }
-                          className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
+                              Low Stock Alert
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={variant.lowStockThreshold}
+                              onChange={(e) =>
+                                updateVariantField(idx, 'lowStockThreshold', e.target.value)
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
-                          ISBN / Barcode
-                        </label>
-                        <input
-                          type="text"
-                          value={variant.isbn}
-                          onChange={(e) => updateVariantField(idx, 'isbn', e.target.value)}
-                          placeholder="978..."
-                          className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
+                              ISBN / Barcode
+                            </label>
+                            <input
+                              type="text"
+                              value={variant.isbn}
+                              onChange={(e) => updateVariantField(idx, 'isbn', e.target.value)}
+                              placeholder="978..."
+                              className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
-                          SKU (Opt.)
-                        </label>
-                        <input
-                          type="text"
-                          value={variant.sku}
-                          onChange={(e) => updateVariantField(idx, 'sku', e.target.value)}
-                          placeholder="GITA-HI-01"
-                          className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-charcoal-muted mb-1">
+                              SKU (Opt.)
+                            </label>
+                            <input
+                              type="text"
+                              value={variant.sku}
+                              onChange={(e) => updateVariantField(idx, 'sku', e.target.value)}
+                              placeholder="GITA-HI-01"
+                              className="w-full px-3 py-2 rounded-xl border border-surface-border bg-white text-xs"
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Mic,
   MicOff,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Minus,
   Plus,
+  ShoppingBag,
 } from 'lucide-react';
 import { salesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -37,8 +39,9 @@ function getSpeechRecognitionCtor() {
 }
 
 export default function VoiceSaleModal({ open, onClose }) {
+  const navigate = useNavigate();
   const { shop } = useAuth();
-  const { items: cartItems, addItem } = useCart();
+  const { items: cartItems, totals, addItem } = useCart();
   const { showToast } = useToast();
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
@@ -219,7 +222,7 @@ export default function VoiceSaleModal({ open, onClose }) {
     setConfirmQty(candidate.requestedQuantity || 1);
   };
 
-  const handleConfirmAddToCart = () => {
+  const handleConfirmAddToCart = (keepOpenForNext = false) => {
     if (!selectedCandidate) return;
 
     if (selectedCandidate.stockQuantity <= 0) {
@@ -255,6 +258,17 @@ export default function VoiceSaleModal({ open, onClose }) {
       },
       confirmQty
     );
+
+    if (keepOpenForNext) {
+      setCommandText('');
+      setParseResult(null);
+      setSelectedCandidate(null);
+      setConfirmQty(1);
+      if (speechSupported) {
+        startListening();
+      }
+      return;
+    }
 
     onClose();
   };
@@ -353,6 +367,9 @@ export default function VoiceSaleModal({ open, onClose }) {
                     : parsing
                     ? 'Searching your stall inventory...'
                     : 'Tap microphone to speak a command'}
+                </p>
+                <p className="text-[11px] text-charcoal-muted mt-0.5">
+                  Say e.g. &ldquo;2 Bhagavad Gita Hindi&rdquo;
                 </p>
 
                 {listening && (
@@ -612,7 +629,7 @@ export default function VoiceSaleModal({ open, onClose }) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -620,20 +637,51 @@ export default function VoiceSaleModal({ open, onClose }) {
                     setSelectedCandidate(null);
                     if (speechSupported) startListening();
                   }}
-                  className="px-3.5 py-2.5 rounded-xl border border-surface-border bg-white text-xs font-semibold text-charcoal hover:bg-gray-50"
+                  className="px-3 py-2.5 rounded-xl border border-surface-border bg-white text-xs font-semibold text-charcoal hover:bg-gray-50"
                 >
                   Retry
                 </button>
                 <button
                   type="button"
                   disabled={effectiveExceedsStock}
-                  onClick={handleConfirmAddToCart}
+                  onClick={() => handleConfirmAddToCart(true)}
+                  className="px-3.5 py-2.5 rounded-xl bg-saffron-100 hover:bg-saffron-200 text-forest-950 border border-saffron-300 text-xs font-bold disabled:opacity-50 transition"
+                >
+                  + Add Another
+                </button>
+                <button
+                  type="button"
+                  disabled={effectiveExceedsStock}
+                  onClick={() => handleConfirmAddToCart(false)}
                   className="flex-1 py-2.5 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 transition"
                 >
                   <CheckCircle2 className="w-4 h-4 text-saffron-300" />
-                  Confirm & Add to Cart
+                  Confirm &amp; Add
                 </button>
               </div>
+            </div>
+          )}
+
+          {totals.totalItems > 0 && (
+            <div className="pt-2 border-t border-surface-border flex items-center justify-between gap-3">
+              <div className="text-xs text-charcoal-muted">
+                <span className="font-bold text-charcoal">{totals.totalItems}</span> in cart ·{' '}
+                <span className="font-bold text-forest-800">
+                  {formatCurrency(totals.finalAmount, currency)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  stopListening();
+                  onClose();
+                  navigate('/quick-sale');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-forest-800 text-white text-xs font-bold hover:bg-forest-900"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-saffron-300" />
+                Go to Sale →
+              </button>
             </div>
           )}
         </div>

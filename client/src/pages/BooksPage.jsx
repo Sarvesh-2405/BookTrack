@@ -10,6 +10,8 @@ import {
   Pencil,
   BookOpen,
   Mic,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -51,6 +53,7 @@ export default function BooksPage() {
   const [bookModalOpen, setBookModalOpen] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
   const [stockTarget, setStockTarget] = useState(null);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -103,6 +106,9 @@ export default function BooksPage() {
     new Set([...availableLanguages, ...LANGUAGE_OPTIONS])
   );
 
+  const activeFilterCount =
+    (language ? 1 : 0) + (stockStatus !== 'all' ? 1 : 0) + (sort !== 'newest' ? 1 : 0);
+
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Sticky Search & Primary Action Bar */}
@@ -128,7 +134,7 @@ export default function BooksPage() {
         </div>
 
         <div className="flex items-center gap-2 justify-between sm:justify-end">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
             <div className="inline-flex bg-white border border-surface-border rounded-xl p-1">
               <button
                 type="button"
@@ -156,9 +162,23 @@ export default function BooksPage() {
               </button>
             </div>
 
-            <span className="text-xs font-semibold text-charcoal-muted sm:hidden">
-              {pagination.total} {pagination.total === 1 ? 'book' : 'books'}
-            </span>
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(true)}
+              className={`sm:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                activeFilterCount > 0
+                  ? 'bg-forest-50 border-forest-600 text-forest-800'
+                  : 'bg-white border-surface-border text-charcoal'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-forest-800 text-white text-[10px] font-bold leading-none">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
           </div>
 
           <button
@@ -210,15 +230,15 @@ export default function BooksPage() {
         ))}
       </div>
 
-      {/* Filters & Sort Row - Evenly Aligned on Mobile & Desktop */}
-      <div className="bg-white border border-surface-border rounded-2xl p-2.5 sm:p-3 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
+      {/* Desktop Filters & Sort Row */}
+      <div className="hidden sm:flex flex-wrap items-center gap-2 bg-white border border-surface-border rounded-2xl p-3">
         <select
           value={language}
           onChange={(e) => {
             setLanguage(e.target.value);
             setPage(1);
           }}
-          className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+          className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
         >
           <option value="">All Languages</option>
           {languageFilterOptions.map((lang) => (
@@ -234,7 +254,7 @@ export default function BooksPage() {
             setStockStatus(e.target.value);
             setPage(1);
           }}
-          className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+          className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
         >
           <option value="all">All Stock</option>
           <option value="available">Available</option>
@@ -242,14 +262,14 @@ export default function BooksPage() {
           <option value="out_of_stock">Out of Stock</option>
         </select>
 
-        <div className="col-span-2 sm:col-span-1 sm:ml-auto flex items-center gap-2">
-          <span className="hidden sm:inline text-xs font-medium text-charcoal-light">
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs font-medium text-charcoal-light">
             {pagination.total} {pagination.total === 1 ? 'book' : 'books'}
           </span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="w-full sm:w-auto px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
+            className="px-3 py-1.5 rounded-xl border border-surface-border bg-cream-50 text-xs font-semibold text-charcoal focus:outline-none"
           >
             <option value="newest">Sort: Newest</option>
             <option value="title_asc">Name: A → Z</option>
@@ -452,6 +472,108 @@ export default function BooksPage() {
         onClose={() => setStockTarget(null)}
         onUpdated={fetchBooks}
       />
+
+      {/* Mobile Filter & Sort Bottom Sheet */}
+      {mobileFilterOpen && (
+        <div className="sm:hidden fixed inset-0 z-50 flex items-end bg-black/45">
+          <div className="w-full bg-white rounded-t-3xl p-5 space-y-4 animate-fade-up">
+            <div className="flex items-center justify-between border-b border-surface-border pb-3">
+              <div>
+                <h3 className="text-base font-bold text-charcoal">Filter &amp; Sort Books</h3>
+                <p className="text-xs text-charcoal-muted">
+                  {pagination.total} {pagination.total === 1 ? 'book' : 'books'} found
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                className="p-1.5 rounded-lg text-charcoal-light hover:bg-gray-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-charcoal mb-1">Language</label>
+                <select
+                  value={language}
+                  onChange={(e) => {
+                    setLanguage(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
+                >
+                  <option value="">All Languages</option>
+                  {languageFilterOptions.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-charcoal mb-1">
+                  Stock Status
+                </label>
+                <select
+                  value={stockStatus}
+                  onChange={(e) => {
+                    setStockStatus(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
+                >
+                  <option value="all">All Stock</option>
+                  <option value="available">Available Only</option>
+                  <option value="low_stock">Low Stock</option>
+                  <option value="out_of_stock">Out of Stock</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-charcoal mb-1">Sort By</label>
+                <select
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="title_asc">Name: A → Z</option>
+                  <option value="title_desc">Name: Z → A</option>
+                  <option value="price_asc">Price: Low → High</option>
+                  <option value="price_desc">Price: High → Low</option>
+                  <option value="stock_asc">Stock: Low → High</option>
+                  <option value="stock_desc">Stock: High → Low</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLanguage('');
+                  setStockStatus('all');
+                  setSort('newest');
+                  setPage(1);
+                }}
+                className="px-4 py-2.5 rounded-xl border border-surface-border text-xs font-semibold text-charcoal"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                className="flex-1 py-2.5 rounded-xl bg-forest-800 text-white text-sm font-bold"
+              >
+                Show Books
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
