@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+.vite/
+coverage/
+
+# Environment variables (keep example template)
+.env
+.env.*
+!.env.example
+
+# User uploads (keep folder placeholder)
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
