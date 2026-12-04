@@ -3,6 +3,7 @@ import { X, PackagePlus, History } from 'lucide-react';
 import { variantsApi } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { formatDateTime } from '../utils/formatters';
+import ResponsiveDrawer from './ResponsiveDrawer';
 
 export default function QuickStockModal({ open, book, variant, onClose, onUpdated }) {
   const { showToast } = useToast();
@@ -58,24 +59,28 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4">
-      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-surface-border overflow-hidden animate-fade-up">
-        <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-charcoal truncate">{book.title}</h3>
-            <p className="text-xs text-charcoal-muted">
-              {variant.language} · Current Stock:{' '}
-              <span className="font-bold text-forest-800">{variant.stockQuantity}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-charcoal-light hover:bg-gray-100"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <ResponsiveDrawer
+      open={open}
+      onClose={onClose}
+      maxWidthClass="sm:max-w-md"
+      title={`Update Stock - ${book.title}`}
+    >
+      <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between">
+        <div className="min-w-0">
+          <h3 className="text-base font-bold text-charcoal truncate">{book.title}</h3>
+          <p className="text-xs text-charcoal-muted">
+            {variant.language} · Current Stock:{' '}
+            <span className="font-bold text-forest-800">{variant.stockQuantity}</span>
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1.5 rounded-lg text-charcoal-light hover:bg-gray-100"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
         <div className="flex border-b border-surface-border bg-cream-50 px-5 gap-4">
           <button
@@ -226,7 +231,6 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
             )}
           </div>
         )}
-      </div>
-    </div>
+    </ResponsiveDrawer>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Store, Lock, Tag, LogOut, Plus, Trash2, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw } from 'lucide-react';
 import { categoriesApi, settingsApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -9,6 +10,7 @@ export default function SettingsPage() {
   const { logout, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const { navItems, moveItem, resetOrder } = useNavigationConfig();
+  const [menuGridRef] = useAutoAnimate({ duration: 200 });
 
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -314,7 +316,7 @@ export default function SettingsPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div ref={menuGridRef} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {navItems.map((item, idx) => {
             const Icon = NAV_ICONS[item.iconKey];
             return (

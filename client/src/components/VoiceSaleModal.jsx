@@ -20,6 +20,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, getBookCoverUrl } from '../utils/formatters';
 import StockStatusBadge from './StockStatusBadge';
 import BookCoverPlaceholder from './BookCoverPlaceholder';
+import ResponsiveDrawer from './ResponsiveDrawer';
 
 const SPEECH_LANGUAGES = [
   { code: 'en-IN', label: 'English / Hinglish' },
@@ -280,10 +281,17 @@ export default function VoiceSaleModal({ open, onClose }) {
     (selectedCandidate.stockQuantity <= 0 || confirmQty > selectedCandidate.effectiveAvailable);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[1px] p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-surface-border max-h-[92vh] flex flex-col animate-fade-up overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between bg-forest-900 text-white">
+    <ResponsiveDrawer
+      open={open}
+      onClose={() => {
+        stopListening();
+        onClose();
+      }}
+      maxWidthClass="sm:max-w-lg"
+      title="Voice Book Billing"
+    >
+      {/* Header */}
+      <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between bg-forest-900 text-white">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-saffron-400 text-forest-950 flex items-center justify-center">
               <Mic className="w-5 h-5" />
@@ -685,7 +693,6 @@ export default function VoiceSaleModal({ open, onClose }) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ResponsiveDrawer>
   );
 }

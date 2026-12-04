@@ -61,10 +61,12 @@ export function formatTimeShort(value) {
   });
 }
 
+const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
 export function getBookCoverUrl(coverImage) {
   if (!coverImage) return null;
   if (coverImage.startsWith('http://') || coverImage.startsWith('https://')) {
     return coverImage;
   }
-  return coverImage;
+  return API_ORIGIN ? `${API_ORIGIN}${coverImage}` : coverImage;
 }

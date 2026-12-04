@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   ShoppingBag,
   Trash2,
@@ -20,6 +21,7 @@ import { salesApi } from '../services/api';
 import { formatCurrency, getBookCoverUrl, PAYMENT_METHODS } from '../utils/formatters';
 import QuantitySelector from './QuantitySelector';
 import BookCoverPlaceholder from './BookCoverPlaceholder';
+import AnimatedNumber from './AnimatedNumber';
 
 const PAYMENT_ICONS = {
   CASH: Banknote,
@@ -48,6 +50,7 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
   } = useCart();
 
   const [submitting, setSubmitting] = useState(false);
+  const [cartListRef] = useAutoAnimate({ duration: 200 });
   const [showExtras, setShowExtras] = useState(
     Boolean(customerName || customerPhone || Number(discount) > 0)
   );
@@ -132,7 +135,10 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
         </div>
       ) : (
         <>
-          <div className="flex-1 overflow-y-auto divide-y divide-surface-border max-h-[340px] lg:max-h-[380px] px-4">
+          <div
+            ref={cartListRef}
+            className="flex-1 overflow-y-auto divide-y divide-surface-border max-h-[340px] lg:max-h-[380px] px-4"
+          >
             {items.map((item) => {
               const coverUrl = getBookCoverUrl(item.coverImage);
               return (
@@ -282,9 +288,11 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
                 <span className="text-sm font-bold text-charcoal">
                   Total ({totals.totalItems} {totals.totalItems === 1 ? 'book' : 'books'})
                 </span>
-                <span className="text-xl font-extrabold text-forest-800">
-                  {formatCurrency(totals.finalAmount, shop?.currency)}
-                </span>
+                <AnimatedNumber
+                  value={totals.finalAmount}
+                  currency={shop?.currency || 'INR'}
+                  className="text-xl font-extrabold text-forest-800"
+                />
               </div>
             </div>
 

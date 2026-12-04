@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { ShoppingBag, BookOpen, Mic } from 'lucide-react';
+import { ShoppingBag, BookOpen, Mic, Zap } from 'lucide-react';
+import { LayoutGroup, motion } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import { FreeMode, Navigation } from 'swiper/modules';
+import 'swiper/css';
+import 'swiper/css/navigation';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -10,23 +16,30 @@ import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
 import SaleCart from '../components/SaleCart';
 import ReceiptModal from '../components/ReceiptModal';
+import ResponsiveDrawer from '../components/ResponsiveDrawer';
+import AnimatedNumber from '../components/AnimatedNumber';
+import AddToSaleButton from '../components/AddToSaleButton';
 import EmptyState from '../components/EmptyState';
 import { CardGridSkeleton } from '../components/LoadingSkeleton';
 
 export default function QuickSalePage() {
   const { shop } = useAuth();
-  const { totals } = useCart();
+  const { totals, addItem, updateQuantity, getItemQuantity } = useCart();
   const { showToast } = useToast();
   const { openVoiceModal } = useOutletContext() || {};
 
   const [books, setBooks] = useState([]);
+  const [quickTapBooks, setQuickTapBooks] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState(null);
+  const [gridRef] = useAutoAnimate({ duration: 220 });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 220);
@@ -38,7 +51,11 @@ export default function QuickSalePage() {
   }, []);
 
   const loadBooks = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setInitialLoading(true);
+    } else {
+      setFetching(true);
+    }
     try {
       const data = await booksApi.list({
         search: debouncedSearch,
@@ -47,11 +64,17 @@ export default function QuickSalePage() {
         sort: 'title_asc',
         limit: 40,
       });
-      setBooks(data.items || []);
+      const items = data.items || [];
+      setBooks(items);
+      if (!debouncedSearch && !categoryId) {
+        setQuickTapBooks(items.slice(0, 8));
+      }
+      hasLoadedRef.current = true;
     } catch (err) {
       showToast(err.message || 'Failed to load books.', 'error');
     } finally {
-      setLoading(false);
+      setInitialLoading(false);
+      setFetching(false);
     }
   }, [debouncedSearch, categoryId, showToast]);
 
@@ -88,35 +111,106 @@ export default function QuickSalePage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <button
-            type="button"
-            onClick={() => setCategoryId('')}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
-              categoryId === ''
-                ? 'bg-forest-800 text-white border-forest-800'
-                : 'bg-white text-charcoal border-surface-border'
-            }`}
-          >
-            All Books
-          </button>
-          {categories.map((cat) => (
+        {/* Category Strip with Framer Motion Sliding Pill */}
+        <LayoutGroup id="sale-categories">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
-              key={cat.id}
               type="button"
-              onClick={() => setCategoryId(cat.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
-                categoryId === cat.id
-                  ? 'bg-forest-800 text-white border-forest-800'
+              onClick={() => setCategoryId('')}
+              className={`relative px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
+                categoryId === ''
+                  ? 'text-white border-forest-800'
                   : 'bg-white text-charcoal border-surface-border'
               }`}
             >
-              {cat.name}
+              {categoryId === '' && (
+                <motion.span
+                  layoutId="sale-category-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-forest-800 shadow-sm"
+                />
+              )}
+              <span className="relative z-10">All Books</span>
             </button>
-          ))}
-        </div>
+            {categories.map((cat) => {
+              const active = categoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryId(cat.id)}
+                  className={`relative px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
+                    active
+                      ? 'text-white border-forest-800'
+                      : 'bg-white text-charcoal border-surface-border'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="sale-category-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-forest-800 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{cat.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
 
-        {loading ? (
+        {/* Swiper Touch Carousel for Quick-Tap Books */}
+        {!initialLoading && !debouncedSearch && !categoryId && quickTapBooks.length > 1 && (
+          <div className="bg-cream-50 border border-cream-200 rounded-2xl p-3">
+            <div className="flex items-center gap-1.5 mb-2">
+              <Zap className="w-3.5 h-3.5 text-saffron-500" />
+              <span className="text-xs font-bold text-forest-900">Quick-Tap Shelf</span>
+              <span className="text-[11px] text-charcoal-light">· Swipe for instant billing</span>
+            </div>
+            <Swiper
+              modules={[FreeMode, Navigation]}
+              freeMode
+              grabCursor
+              spaceBetween={10}
+              slidesPerView={1.45}
+              breakpoints={{
+                480: { slidesPerView: 2.2, spaceBetween: 10 },
+                768: { slidesPerView: 3.1, spaceBetween: 12 },
+                1280: { slidesPerView: 3.5, spaceBetween: 12 },
+              }}
+            >
+              {quickTapBooks.map((book) => {
+                const variant =
+                  book.variants?.find((v) => v.stockQuantity > 0) || book.variants?.[0];
+                if (!variant) return null;
+                return (
+                  <SwiperSlide key={book.id}>
+                    <div className="bg-white border border-surface-border rounded-xl p-2.5 shadow-sm flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-charcoal truncate">{book.title}</p>
+                        <p className="text-[11px] text-charcoal-muted truncate">
+                          {variant.language} ·{' '}
+                          <span className="font-bold text-forest-800">
+                            {formatCurrency(variant.sellingPrice, shop?.currency)}
+                          </span>
+                        </p>
+                      </div>
+                      <AddToSaleButton
+                        stockQuantity={variant.stockQuantity}
+                        cartQuantity={getItemQuantity(variant.id)}
+                        compact
+                        onAdd={() => addItem(book, variant, 1)}
+                        onUpdateQty={(qty) => updateQuantity(variant.id, qty)}
+                      />
+                    </div>
+                  </SwiperSlide>
+                );
+              })}
+            </Swiper>
+          </div>
+        )}
+
+        {initialLoading ? (
           <CardGridSkeleton count={6} />
         ) : books.length === 0 ? (
           <EmptyState
@@ -125,7 +219,12 @@ export default function QuickSalePage() {
             description="Only books with available stock appear here for quick billing."
           />
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div
+            ref={gridRef}
+            className={`grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3 transition-opacity duration-150 ${
+              fetching ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
             {books.map((book) => (
               <BookCard key={book.id} book={book} compact />
             ))}
@@ -144,7 +243,7 @@ export default function QuickSalePage() {
           <button
             type="button"
             onClick={() => setMobileCartOpen(true)}
-            className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-forest-900 text-white shadow-xl border border-forest-700"
+            className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-forest-900 text-white shadow-xl border border-forest-700 active:scale-[0.99] transition"
           >
             <div className="flex items-center gap-3 text-left">
               <div className="w-9 h-9 rounded-xl bg-saffron-400 text-forest-950 flex items-center justify-center">
@@ -154,29 +253,31 @@ export default function QuickSalePage() {
                 <p className="text-[11px] font-bold text-saffron-300">
                   {totals.totalItems} {totals.totalItems === 1 ? 'book' : 'books'} selected
                 </p>
-                <p className="text-sm font-extrabold">
-                  {formatCurrency(totals.finalAmount, shop?.currency)}
-                </p>
+                <AnimatedNumber
+                  value={totals.finalAmount}
+                  currency={shop?.currency || 'INR'}
+                  className="text-sm font-extrabold block"
+                />
               </div>
             </div>
             <span className="px-3.5 py-2 rounded-xl bg-saffron-400 text-forest-950 text-xs font-extrabold">
-              View Cart & Bill
+              View Cart &amp; Bill
             </span>
           </button>
         </div>
       )}
 
-      {/* Mobile Bottom Sheet Sale Cart */}
-      {mobileCartOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex items-end bg-black/50">
-          <div className="w-full max-h-[90vh] overflow-y-auto rounded-t-3xl bg-white animate-fade-up">
-            <SaleCart
-              onSaleCompleted={handleSaleCompleted}
-              onClose={() => setMobileCartOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      {/* Mobile Swipeable Vaul Sale Cart Drawer */}
+      <ResponsiveDrawer
+        open={mobileCartOpen}
+        onClose={() => setMobileCartOpen(false)}
+        title="Current Sale Cart"
+      >
+        <SaleCart
+          onSaleCompleted={handleSaleCompleted}
+          onClose={() => setMobileCartOpen(false)}
+        />
+      </ResponsiveDrawer>
 
       <ReceiptModal
         open={Boolean(completedSale)}

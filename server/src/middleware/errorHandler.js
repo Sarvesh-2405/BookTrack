@@ -36,6 +36,13 @@ function errorHandler(err, req, res, next) {
     });
   }
 
+  if (err.code === 'P2023') {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid ID format provided.',
+    });
+  }
+
   if (err.name === 'PrismaClientInitializationError') {
     const msg = err.message || '';
     console.error('Database initialization error:', msg);

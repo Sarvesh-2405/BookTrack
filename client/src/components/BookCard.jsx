@@ -7,6 +7,7 @@ import LanguageSelector from './LanguageSelector';
 import StockStatusBadge from './StockStatusBadge';
 import AddToSaleButton from './AddToSaleButton';
 import BookCoverPlaceholder from './BookCoverPlaceholder';
+import AnimatedNumber from './AnimatedNumber';
 
 export default function BookCard({
   book,
@@ -149,6 +150,7 @@ export default function BookCard({
               variants={book.variants}
               selectedVariantId={activeVariant.id}
               onSelect={setSelectedVariantId}
+              groupId={book.id}
             />
           </div>
           <div className="shrink-0">
@@ -162,9 +164,11 @@ export default function BookCard({
       </div>
 
       <div className="mt-2 pt-2 border-t border-surface-border flex items-center justify-between gap-1.5">
-        <span className="text-sm sm:text-base font-extrabold text-charcoal leading-none">
-          {formatCurrency(activeVariant.sellingPrice, shop?.currency)}
-        </span>
+        <AnimatedNumber
+          value={activeVariant.sellingPrice}
+          currency={shop?.currency || 'INR'}
+          className="text-sm sm:text-base font-extrabold text-charcoal leading-none"
+        />
 
         <AddToSaleButton
           stockQuantity={activeVariant.stockQuantity}

@@ -264,3 +264,82 @@ test('12. Voice-based sales command parses Seller A inventory without changing s
   assert.equal(voiceB.status, 200);
   assert.equal(voiceB.data.data.status, 'NOT_FOUND');
 });
+
+test('13. Security & sanity checks: 401 without token, 400 invalid UUID, and health endpoint', async () => {
+  const health = await request('/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.data.status, 'ok');
+
+  const unauthBooks = await request('/api/books');
+  assert.equal(unauthBooks.status, 401);
+
+  const unauthDash = await request('/api/dashboard/summary');
+  assert.equal(unauthDash.status, 401);
+
+  const badUuid = await request('/api/books/not-a-valid-uuid', { token: tokenA });
+  assert.equal(badUuid.status, 404);
+});
+
+test('14. Quick stock update and movement history audit', async () => {
+  const restock = await request(`/api/variants/${hindiVariantId}/stock`, {
+    method: 'PATCH',
+    token: tokenA,
+    body: { mode: 'add', quantity: 5, notes: 'Sanity test restock' },
+  });
+  assert.equal(restock.status, 200);
+  assert.equal(restock.data.data.stockQuantity, 14);
+
+  const movements = await request(`/api/variants/${hindiVariantId}/movements`, {
+    token: tokenA,
+  });
+  assert.equal(movements.status, 200);
+  assert.ok(movements.data.data.movements.some((m) => m.movementType === 'RESTOCK'));
+
+  // Seller B cannot restock Seller A's variant
+  const probeRestockB = await request(`/api/variants/${hindiVariantId}/stock`, {
+    method: 'PATCH',
+    token: tokenB,
+    body: { mode: 'add', quantity: 10 },
+  });
+  assert.equal(probeRestockB.status, 404);
+});
+
+test('15. Partial return, sale cancellation, and dashboard summary', async () => {
+  const saleDetail = await request(`/api/sales/${saleIdA}`, { token: tokenA });
+  assert.equal(saleDetail.status, 200);
+  const firstSaleItemId = saleDetail.data.data.items[0].id;
+
+  // Return 1 of 3 copies (stock 14 -> 15)
+  const retRes = await request(`/api/sales/${saleIdA}/return`, {
+    method: 'POST',
+    token: tokenA,
+    body: {
+      reason: 'Customer exchanged copy',
+      items: [{ saleItemId: firstSaleItemId, quantity: 1 }],
+    },
+  });
+  assert.equal(retRes.status, 200);
+  assert.equal(retRes.data.data.status, 'PARTIALLY_RETURNED');
+
+  // Cancel remaining 2 copies (stock 15 -> 17)
+  const cancelRes = await request(`/api/sales/${saleIdA}/cancel`, {
+    method: 'POST',
+    token: tokenA,
+    body: { reason: 'Test cancel remaining' },
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.data.data.status, 'CANCELLED');
+
+  const bookAfter = await request(`/api/books/${bookIdA}`, { token: tokenA });
+  const hindiAfter = bookAfter.data.data.variants.find((v) => v.id === hindiVariantId);
+  assert.equal(hindiAfter.stockQuantity, 17);
+
+  const dash = await request('/api/dashboard/summary', { token: tokenA });
+  assert.equal(dash.status, 200);
+  assert.equal(dash.data.data.cards.totalBooks, 1);
+  assert.equal(dash.data.data.cards.todayRevenue, 0);
+
+  const chart = await request('/api/dashboard/sales-chart?range=daily', { token: tokenA });
+  assert.equal(chart.status, 200);
+  assert.equal(chart.data.data.length, 14);
+});

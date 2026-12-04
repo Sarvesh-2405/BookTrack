@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { LayoutGroup, motion } from 'framer-motion';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   Plus,
   LayoutGrid,
@@ -22,6 +24,8 @@ import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
 import BookFormModal from '../components/BookFormModal';
 import QuickStockModal from '../components/QuickStockModal';
+import ResponsiveDrawer from '../components/ResponsiveDrawer';
+import AnimatedNumber from '../components/AnimatedNumber';
 import EmptyState from '../components/EmptyState';
 import { CardGridSkeleton } from '../components/LoadingSkeleton';
 import StockStatusBadge from '../components/StockStatusBadge';
@@ -39,7 +43,9 @@ export default function BooksPage() {
   const [categories, setCategories] = useState([]);
   const [availableLanguages, setAvailableLanguages] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
+  const hasLoadedRef = useRef(false);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -54,6 +60,7 @@ export default function BooksPage() {
   const [editingBook, setEditingBook] = useState(null);
   const [stockTarget, setStockTarget] = useState(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [gridRef] = useAutoAnimate({ duration: 220 });
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -77,7 +84,11 @@ export default function BooksPage() {
   }, []);
 
   const fetchBooks = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setInitialLoading(true);
+    } else {
+      setFetching(true);
+    }
     try {
       const data = await booksApi.list({
         search: debouncedSearch,
@@ -91,10 +102,12 @@ export default function BooksPage() {
       setBooks(data.items || []);
       setAvailableLanguages(data.availableLanguages || []);
       setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
+      hasLoadedRef.current = true;
     } catch (err) {
       showToast(err.message || 'Failed to load books.', 'error');
     } finally {
-      setLoading(false);
+      setInitialLoading(false);
+      setFetching(false);
     }
   }, [debouncedSearch, categoryId, language, stockStatus, sort, page, showToast]);
 
@@ -195,40 +208,59 @@ export default function BooksPage() {
         </div>
       </div>
 
-      {/* Category Chips (Blinkit/Zepto style horizontal strip) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            setCategoryId('');
-            setPage(1);
-          }}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
-            categoryId === ''
-              ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
-              : 'bg-white text-charcoal border-surface-border hover:bg-cream-50'
-          }`}
-        >
-          All
-        </button>
-        {categories.map((cat) => (
+      {/* Category Chips (Blinkit/Zepto style horizontal strip with sliding pill) */}
+      <LayoutGroup id="books-categories">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
           <button
-            key={cat.id}
             type="button"
             onClick={() => {
-              setCategoryId(cat.id);
+              setCategoryId('');
               setPage(1);
             }}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
-              categoryId === cat.id
-                ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
+            className={`relative px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
+              categoryId === ''
+                ? 'text-white border-forest-800'
                 : 'bg-white text-charcoal border-surface-border hover:bg-cream-50'
             }`}
           >
-            {cat.name}
+            {categoryId === '' && (
+              <motion.span
+                layoutId="books-category-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-full bg-forest-800 shadow-sm"
+              />
+            )}
+            <span className="relative z-10">All</span>
           </button>
-        ))}
-      </div>
+          {categories.map((cat) => {
+            const active = categoryId === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setCategoryId(cat.id);
+                  setPage(1);
+                }}
+                className={`relative px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
+                  active
+                    ? 'text-white border-forest-800'
+                    : 'bg-white text-charcoal border-surface-border hover:bg-cream-50'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="books-category-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-forest-800 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{cat.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
 
       {/* Desktop Filters & Sort Row */}
       <div className="hidden sm:flex flex-wrap items-center gap-2 bg-white border border-surface-border rounded-2xl p-3">
@@ -283,7 +315,7 @@ export default function BooksPage() {
       </div>
 
       {/* Content */}
-      {loading ? (
+      {initialLoading ? (
         <CardGridSkeleton count={8} />
       ) : books.length === 0 ? (
         <EmptyState
@@ -305,7 +337,12 @@ export default function BooksPage() {
           }
         />
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
+        <div
+          ref={gridRef}
+          className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5 transition-opacity duration-150 ${
+            fetching ? 'opacity-65' : 'opacity-100'
+          }`}
+        >
           {books.map((book) => (
             <BookCard
               key={book.id}
@@ -445,9 +482,11 @@ export default function BooksPage() {
                 <p className="text-xs font-bold text-saffron-300">
                   {totals.totalItems} {totals.totalItems === 1 ? 'book' : 'books'} in cart
                 </p>
-                <p className="text-sm font-extrabold">
-                  {formatCurrency(totals.finalAmount, shop?.currency)}
-                </p>
+                <AnimatedNumber
+                  value={totals.finalAmount}
+                  currency={shop?.currency || 'INR'}
+                  className="text-sm font-extrabold block"
+                />
               </div>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-bold bg-white/15 px-3 py-1.5 rounded-xl">
@@ -473,107 +512,109 @@ export default function BooksPage() {
         onUpdated={fetchBooks}
       />
 
-      {/* Mobile Filter & Sort Bottom Sheet */}
-      {mobileFilterOpen && (
-        <div className="sm:hidden fixed inset-0 z-50 flex items-end bg-black/45">
-          <div className="w-full bg-white rounded-t-3xl p-5 space-y-4 animate-fade-up">
-            <div className="flex items-center justify-between border-b border-surface-border pb-3">
-              <div>
-                <h3 className="text-base font-bold text-charcoal">Filter &amp; Sort Books</h3>
-                <p className="text-xs text-charcoal-muted">
-                  {pagination.total} {pagination.total === 1 ? 'book' : 'books'} found
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileFilterOpen(false)}
-                className="p-1.5 rounded-lg text-charcoal-light hover:bg-gray-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {/* Mobile Filter & Sort Swipeable Vaul Drawer */}
+      <ResponsiveDrawer
+        open={mobileFilterOpen}
+        onClose={() => setMobileFilterOpen(false)}
+        title="Filter & Sort Books"
+      >
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-surface-border pb-3">
+            <div>
+              <h3 className="text-base font-bold text-charcoal">Filter &amp; Sort Books</h3>
+              <p className="text-xs text-charcoal-muted">
+                {pagination.total} {pagination.total === 1 ? 'book' : 'books'} found
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(false)}
+              className="p-1.5 rounded-lg text-charcoal-light hover:bg-gray-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-charcoal mb-1">Language</label>
-                <select
-                  value={language}
-                  onChange={(e) => {
-                    setLanguage(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
-                >
-                  <option value="">All Languages</option>
-                  {languageFilterOptions.map((lang) => (
-                    <option key={lang} value={lang}>
-                      {lang}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-charcoal mb-1">
-                  Stock Status
-                </label>
-                <select
-                  value={stockStatus}
-                  onChange={(e) => {
-                    setStockStatus(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
-                >
-                  <option value="all">All Stock</option>
-                  <option value="available">Available Only</option>
-                  <option value="low_stock">Low Stock</option>
-                  <option value="out_of_stock">Out of Stock</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-charcoal mb-1">Sort By</label>
-                <select
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
-                >
-                  <option value="newest">Newest First</option>
-                  <option value="title_asc">Name: A → Z</option>
-                  <option value="title_desc">Name: Z → A</option>
-                  <option value="price_asc">Price: Low → High</option>
-                  <option value="price_desc">Price: High → Low</option>
-                  <option value="stock_asc">Stock: Low → High</option>
-                  <option value="stock_desc">Stock: High → Low</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setLanguage('');
-                  setStockStatus('all');
-                  setSort('newest');
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-charcoal mb-1">Language</label>
+              <select
+                value={language}
+                onChange={(e) => {
+                  setLanguage(e.target.value);
                   setPage(1);
                 }}
-                className="px-4 py-2.5 rounded-xl border border-surface-border text-xs font-semibold text-charcoal"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
               >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileFilterOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-forest-800 text-white text-sm font-bold"
+                <option value="">All Languages</option>
+                {languageFilterOptions.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-charcoal mb-1">
+                Stock Status
+              </label>
+              <select
+                value={stockStatus}
+                onChange={(e) => {
+                  setStockStatus(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
               >
-                Show Books
-              </button>
+                <option value="all">All Stock</option>
+                <option value="available">Available Only</option>
+                <option value="low_stock">Low Stock</option>
+                <option value="out_of_stock">Out of Stock</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-charcoal mb-1">Sort By</label>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-surface-border bg-cream-50 text-sm font-semibold text-charcoal"
+              >
+                <option value="newest">Newest First</option>
+                <option value="title_asc">Name: A → Z</option>
+                <option value="title_desc">Name: Z → A</option>
+                <option value="price_asc">Price: Low → High</option>
+                <option value="price_desc">Price: High → Low</option>
+                <option value="stock_asc">Stock: Low → High</option>
+                <option value="stock_desc">Stock: High → Low</option>
+              </select>
             </div>
           </div>
+
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setLanguage('');
+                setStockStatus('all');
+                setSort('newest');
+                setPage(1);
+              }}
+              className="px-4 py-2.5 rounded-xl border border-surface-border text-xs font-semibold text-charcoal"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(false)}
+              className="flex-1 py-2.5 rounded-xl bg-forest-800 text-white text-sm font-bold"
+            >
+              Show Books
+            </button>
+          </div>
         </div>
-      )}
+      </ResponsiveDrawer>
     </div>
   );
 }

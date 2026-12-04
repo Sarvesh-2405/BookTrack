@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
+import { motion } from 'framer-motion';
 import { formatCurrency } from '../utils/formatters';
 
 export default function DashboardChart({ data, range, onRangeChange, currency = 'INR' }) {
@@ -22,20 +23,28 @@ export default function DashboardChart({ data, range, onRangeChange, currency = 
             { value: 'daily', label: 'Daily' },
             { value: 'weekly', label: 'Weekly' },
             { value: 'monthly', label: 'Monthly' },
-          ].map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => onRangeChange(tab.value)}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                range === tab.value
-                  ? 'bg-forest-800 text-white shadow-sm'
-                  : 'text-charcoal-muted hover:text-charcoal'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ].map((tab) => {
+            const active = range === tab.value;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => onRangeChange(tab.value)}
+                className={`relative px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                  active ? 'text-white' : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="chart-range-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-forest-800 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
