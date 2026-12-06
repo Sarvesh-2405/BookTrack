@@ -17,6 +17,13 @@ export function CartProvider({ children }) {
   const [customerName, setCustomerNameState] = useState('');
   const [customerPhone, setCustomerPhoneState] = useState('');
   const [paymentMethod, setPaymentMethodState] = useState('CASH');
+  const [soldByName, setSoldByNameState] = useState(() => {
+    try {
+      return localStorage.getItem('booktrack_seller_name') || '';
+    } catch {
+      return '';
+    }
+  });
   const [notes, setNotesState] = useState('');
   const [checkoutKey, setCheckoutKey] = useState(createCheckoutKey);
   const itemsRef = useRef(items);
@@ -42,6 +49,19 @@ export function CartProvider({ children }) {
   const setPaymentMethod = (val) => {
     rotateCheckoutKey();
     setPaymentMethodState(val);
+  };
+  const setSoldByName = (val) => {
+    rotateCheckoutKey();
+    setSoldByNameState(val);
+    try {
+      if (val && val.trim()) {
+        localStorage.setItem('booktrack_seller_name', val);
+      } else {
+        localStorage.removeItem('booktrack_seller_name');
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
   };
   const setNotes = (val) => {
     rotateCheckoutKey();
@@ -247,6 +267,8 @@ export function CartProvider({ children }) {
         setCustomerPhone,
         paymentMethod,
         setPaymentMethod,
+        soldByName,
+        setSoldByName,
         notes,
         setNotes,
         checkoutKey,

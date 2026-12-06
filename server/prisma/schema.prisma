@@ -169,6 +169,7 @@ model Sale {
   id            String           @id @default(uuid())
   shopId        String           @map("shop_id")
   soldByUserId  String?          @map("sold_by_user_id")
+  soldByName    String?          @map("sold_by_name")
   receiptNumber String           @map("receipt_number")
   customerName  String?          @map("customer_name")
   customerPhone String?          @map("customer_phone")

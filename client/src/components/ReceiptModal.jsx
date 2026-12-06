@@ -54,6 +54,9 @@ export default function ReceiptModal({
     y += 14;
 
     doc.text(`Payment: ${sale.paymentMethod}`, left, y);
+    if (sale.soldByName) {
+      doc.text(`Sold By: ${sale.soldByName}`, 210, y, { align: 'center' });
+    }
     if (sale.customerName) {
       doc.text(`Customer: ${sale.customerName}`, right, y, { align: 'right' });
     }
@@ -187,16 +190,28 @@ export default function ReceiptModal({
               </span>
               <span className="font-semibold text-charcoal">{sale.paymentMethod}</span>
             </div>
-            {(sale.customerName || sale.customerPhone) && (
-              <div className="col-span-2 pt-1">
-                <span className="block text-[10px] uppercase tracking-wider text-charcoal-light">
-                  Customer
-                </span>
-                <span className="font-semibold text-charcoal">
-                  {sale.customerName || 'Walk-in'}{' '}
-                  {sale.customerPhone ? `(${sale.customerPhone})` : ''}
-                </span>
-              </div>
+            {(sale.customerName || sale.customerPhone || sale.soldByName) && (
+              <>
+                {sale.soldByName && (
+                  <div className={sale.customerName || sale.customerPhone ? 'pt-1' : 'col-span-2 pt-1'}>
+                    <span className="block text-[10px] uppercase tracking-wider text-charcoal-light">
+                      Sold By
+                    </span>
+                    <span className="font-semibold text-charcoal">{sale.soldByName}</span>
+                  </div>
+                )}
+                {(sale.customerName || sale.customerPhone) && (
+                  <div className={sale.soldByName ? 'pt-1 text-right' : 'col-span-2 pt-1'}>
+                    <span className="block text-[10px] uppercase tracking-wider text-charcoal-light">
+                      Customer
+                    </span>
+                    <span className="font-semibold text-charcoal">
+                      {sale.customerName || 'Walk-in'}{' '}
+                      {sale.customerPhone ? `(${sale.customerPhone})` : ''}
+                    </span>
+                  </div>
+                )}
+              </>
             )}
           </div>
 

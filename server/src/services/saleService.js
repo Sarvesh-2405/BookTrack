@@ -60,6 +60,7 @@ function serializeSale(sale) {
     createdAt: sale.createdAt,
     updatedAt: sale.updatedAt,
     soldBy: sale.soldBy || null,
+    soldByName: sale.soldByName || null,
     shop: sale.shop
       ? {
           id: sale.shop.id,
@@ -188,11 +189,13 @@ async function createSale(shopId, userId, payload) {
 
           const totalAmount = Number((subtotal - discount).toFixed(2));
           const receiptNumber = generateReceiptNumber();
+          const soldByName = payload.soldByName?.trim() || null;
 
           const sale = await tx.sale.create({
             data: {
               shopId,
               soldByUserId: userId,
+              soldByName,
               receiptNumber,
               customerName: payload.customerName?.trim() || null,
               customerPhone: payload.customerPhone?.trim() || null,
@@ -233,7 +236,7 @@ async function createSale(shopId, userId, payload) {
               previousQuantity: line.previousQuantity,
               newQuantity: line.newQuantity,
               referenceId: sale.id,
-              notes: `Sold via receipt ${receiptNumber}`,
+              notes: `Sold via receipt ${receiptNumber}${soldByName ? ` by ${soldByName}` : ''}`,
             })),
           });
 
@@ -278,6 +281,7 @@ async function listSales(shopId, query) {
   if (trimmed) {
     where.OR = [
       { receiptNumber: { contains: trimmed, mode: 'insensitive' } },
+      { soldByName: { contains: trimmed, mode: 'insensitive' } },
       { customerName: { contains: trimmed, mode: 'insensitive' } },
       { customerPhone: { contains: trimmed, mode: 'insensitive' } },
       {

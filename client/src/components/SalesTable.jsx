@@ -43,6 +43,12 @@ export default function SalesTable({ sales, currency = 'INR', onSelectSale }) {
                   <span>{itemCount} items</span>
                   <span className="mx-1.5">·</span>
                   <span className="font-semibold text-charcoal">{sale.paymentMethod}</span>
+                  {sale.soldByName && (
+                    <>
+                      <span className="mx-1.5">·</span>
+                      <span className="font-semibold text-forest-800">{sale.soldByName}</span>
+                    </>
+                  )}
                   {sale.customerName && (
                     <>
                       <span className="mx-1.5">·</span>
@@ -69,6 +75,7 @@ export default function SalesTable({ sales, currency = 'INR', onSelectSale }) {
                 <th className="py-3.5 px-4">Receipt #</th>
                 <th className="py-3.5 px-4">Date & Time</th>
                 <th className="py-3.5 px-4">Books</th>
+                <th className="py-3.5 px-4">Sold By</th>
                 <th className="py-3.5 px-4">Customer</th>
                 <th className="py-3.5 px-4">Payment</th>
                 <th className="py-3.5 px-4">Status</th>
@@ -103,6 +110,9 @@ export default function SalesTable({ sales, currency = 'INR', onSelectSale }) {
                         )}
                       </div>
                       <div className="text-xs text-charcoal-light">{totalQty} copies</div>
+                    </td>
+                    <td className="py-3 px-4 text-xs font-semibold text-forest-800 whitespace-nowrap">
+                      {sale.soldByName || sale.soldBy?.name || '-'}
                     </td>
                     <td className="py-3 px-4 text-xs text-charcoal-muted">
                       {sale.customerName || 'Walk-in'}

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const ExcelJS = require('exceljs');
 const app = require('../src/app');
 const prisma = require('../src/config/prisma');
 
@@ -160,11 +161,13 @@ test('6-9. Complete a sale, prevent overselling, verify stock reduction and sale
     body: {
       items: [{ variantId: hindiVariantId, quantity: 3 }],
       paymentMethod: 'UPI',
+      soldByName: 'Volunteer Ramesh',
       customerName: 'Test Buyer',
     },
   });
   assert.equal(saleRes.status, 201);
   assert.equal(saleRes.data.data.totalAmount, 450);
+  assert.equal(saleRes.data.data.soldByName, 'Volunteer Ramesh');
   saleIdA = saleRes.data.data.id;
 
   // Check Hindi stock reduced 12 -> 9 while English remains 5
@@ -175,10 +178,11 @@ test('6-9. Complete a sale, prevent overselling, verify stock reduction and sale
   assert.equal(hindiAfter.stockQuantity, 9);
   assert.equal(englishAfter.stockQuantity, 5);
 
-  const history = await request('/api/sales?period=today', { token: tokenA });
+  const history = await request('/api/sales?period=today&search=Ramesh', { token: tokenA });
   assert.equal(history.status, 200);
   assert.equal(history.data.data.items.length, 1);
   assert.equal(history.data.data.items[0].id, saleIdA);
+  assert.equal(history.data.data.items[0].soldByName, 'Volunteer Ramesh');
 });
 
 test('10. Export sales to Excel (.xlsx)', async () => {
@@ -194,6 +198,13 @@ test('10. Export sales to Excel (.xlsx)', async () => {
   );
   // XLSX files start with PK zip signature
   assert.equal(excel.buffer.slice(0, 2).toString(), 'PK');
+
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(excel.buffer);
+  const ws = wb.getWorksheet('Sales Report');
+  assert.ok(ws);
+  assert.equal(ws.getRow(2).getCell(10).value, 'Sold By');
+  assert.equal(ws.getRow(3).getCell(10).value, 'Volunteer Ramesh');
 });
 
 test('11. Register Seller B and enforce strict multi-tenant data isolation', async () => {

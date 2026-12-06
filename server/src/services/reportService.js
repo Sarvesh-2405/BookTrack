@@ -40,6 +40,7 @@ async function getSalesReport(shopId, query) {
     include: {
       items: true,
       adjustments: true,
+      soldBy: { select: { name: true } },
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -97,6 +98,7 @@ async function getSalesReport(shopId, query) {
         unitPrice: Number(item.unitPrice),
         totalAmount: Number(lineAmount.toFixed(2)),
         paymentMethod: sale.paymentMethod,
+        soldByName: sale.soldByName || sale.soldBy?.name || '-',
         customerName: sale.customerName || 'Walk-in',
       });
     }
@@ -125,6 +127,7 @@ async function getSalesReport(shopId, query) {
       id: s.id,
       receiptNumber: s.receiptNumber,
       createdAt: s.createdAt,
+      soldByName: s.soldByName || s.soldBy?.name || '-',
       customerName: s.customerName || 'Walk-in',
       paymentMethod: s.paymentMethod,
       itemCount: s.items.reduce((sum, i) => sum + Math.max(0, i.quantity - i.returnedQuantity), 0),
@@ -290,7 +293,7 @@ async function generateExcelWorkbook(shop, query) {
   if (type === 'sales_items') {
     const sheet = workbook.addWorksheet('Detailed Sales Items');
 
-    sheet.mergeCells('A1:I1');
+    sheet.mergeCells('A1:J1');
     const titleCell = sheet.getCell('A1');
     titleCell.value = `${shop.shopName} — Detailed Sales Items Report`;
     titleCell.font = { bold: true, size: 13, color: { argb: 'FF1D402F' } };
@@ -306,6 +309,7 @@ async function generateExcelWorkbook(shop, query) {
       'Unit Price',
       'Total Amount',
       'Payment Method',
+      'Sold By',
     ]);
     styleHeaderRow(headerRow);
 
@@ -321,6 +325,7 @@ async function generateExcelWorkbook(shop, query) {
         row.unitPrice,
         row.totalAmount,
         row.paymentMethod,
+        row.soldByName || '-',
       ]);
       r.getCell(7).numFmt = currencyFormat;
       r.getCell(8).numFmt = currencyFormat;
@@ -336,6 +341,7 @@ async function generateExcelWorkbook(shop, query) {
       '',
       report.summary.totalRevenue,
       '',
+      '',
     ]);
     totalRow.font = { bold: true };
     totalRow.getCell(8).numFmt = currencyFormat;
@@ -350,6 +356,7 @@ async function generateExcelWorkbook(shop, query) {
       { width: 14 },
       { width: 16 },
       { width: 16 },
+      { width: 22 },
     ];
 
     return {
@@ -360,7 +367,7 @@ async function generateExcelWorkbook(shop, query) {
 
   // Default: 'sales' report (includes Sales Summary + Line Items in same sheet or two sheets!)
   const sheet = workbook.addWorksheet('Sales Report');
-  sheet.mergeCells('A1:I1');
+  sheet.mergeCells('A1:J1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = `${shop.shopName} — Sales Report`;
   titleCell.font = { bold: true, size: 13, color: { argb: 'FF1D402F' } };
@@ -376,6 +383,7 @@ async function generateExcelWorkbook(shop, query) {
     'Unit Price',
     'Total Amount',
     'Payment Method',
+    'Sold By',
   ]);
   styleHeaderRow(headerRow);
 
@@ -391,6 +399,7 @@ async function generateExcelWorkbook(shop, query) {
       row.unitPrice,
       row.totalAmount,
       row.paymentMethod,
+      row.soldByName || '-',
     ]);
     r.getCell(7).numFmt = currencyFormat;
     r.getCell(8).numFmt = currencyFormat;
@@ -406,6 +415,7 @@ async function generateExcelWorkbook(shop, query) {
     '',
     report.summary.totalRevenue,
     '',
+    '',
   ]);
   totalRow.font = { bold: true };
   totalRow.getCell(8).numFmt = currencyFormat;
@@ -420,6 +430,7 @@ async function generateExcelWorkbook(shop, query) {
     { width: 14 },
     { width: 16 },
     { width: 16 },
+    { width: 22 },
   ];
 
   return {

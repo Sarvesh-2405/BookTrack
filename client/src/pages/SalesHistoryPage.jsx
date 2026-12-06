@@ -120,7 +120,7 @@ export default function SalesHistoryPage() {
         <SearchBar
           value={search}
           onChange={setSearch}
-          placeholder="Search by receipt #, book title, or customer..."
+          placeholder="Search by receipt #, seller name, book title, or customer..."
           className="flex-1"
         />
         <select
