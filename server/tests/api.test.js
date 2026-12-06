@@ -343,3 +343,26 @@ test('15. Partial return, sale cancellation, and dashboard summary', async () =>
   assert.equal(chart.status, 200);
   assert.equal(chart.data.data.length, 14);
 });
+
+test('16. Book coverImageUrl accepts https URLs and rejects unsafe schemes', async () => {
+  const badForm = new FormData();
+  badForm.append('title', 'Unsafe Cover Book');
+  badForm.append('coverImageUrl', 'javascript:alert(1)');
+  badForm.append(
+    'variants',
+    JSON.stringify([{ language: 'English', sellingPrice: 100, stockQuantity: 2 }])
+  );
+  const badRes = await request('/api/books', { method: 'POST', token: tokenA, body: badForm });
+  assert.equal(badRes.status, 400);
+
+  const okForm = new FormData();
+  okForm.append('title', 'Remote Cover Book');
+  okForm.append('coverImageUrl', 'https://example.com/book-cover.webp');
+  okForm.append(
+    'variants',
+    JSON.stringify([{ language: 'English', sellingPrice: 180, stockQuantity: 4 }])
+  );
+  const okRes = await request('/api/books', { method: 'POST', token: tokenA, body: okForm });
+  assert.equal(okRes.status, 201);
+  assert.equal(okRes.data.data.coverImage, 'https://example.com/book-cover.webp');
+});

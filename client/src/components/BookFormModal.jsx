@@ -36,6 +36,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [coverFile, setCoverFile] = useState(null);
+  const [coverImageUrl, setCoverImageUrl] = useState('');
   const [previewUrl, setPreviewUrl] = useState(null);
   const [removeCover, setRemoveCover] = useState(false);
   const [variants, setVariants] = useState([createEmptyVariant(defaultThreshold)]);
@@ -60,6 +61,10 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
       setDescription(book.description || '');
       setCategoryId(book.categoryId || '');
       setCoverFile(null);
+      const isRemoteUrl =
+        book.coverImage &&
+        (book.coverImage.startsWith('http://') || book.coverImage.startsWith('https://'));
+      setCoverImageUrl(isRemoteUrl ? book.coverImage : '');
       setPreviewUrl(getBookCoverUrl(book.coverImage));
       setRemoveCover(false);
       setVariants(
@@ -89,6 +94,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
       setDescription('');
       setCategoryId('');
       setCoverFile(null);
+      setCoverImageUrl('');
       setPreviewUrl(null);
       setRemoveCover(false);
       setVariants([createEmptyVariant(defaultThreshold)]);
@@ -100,12 +106,26 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
 
   const handleFileSelect = (file) => {
     setCoverFile(file);
+    setCoverImageUrl('');
     setRemoveCover(false);
     setPreviewUrl(URL.createObjectURL(file));
   };
 
+  const handleImageUrlChange = (url) => {
+    setCoverImageUrl(url);
+    setCoverFile(null);
+    setRemoveCover(false);
+    const trimmed = url.trim();
+    if (/^https?:\/\/\S+$/i.test(trimmed)) {
+      setPreviewUrl(trimmed);
+    } else if (!trimmed) {
+      setPreviewUrl(book?.coverImage && !book.coverImage.startsWith('http') ? getBookCoverUrl(book.coverImage) : null);
+    }
+  };
+
   const handleRemoveCover = () => {
     setCoverFile(null);
+    setCoverImageUrl('');
     setPreviewUrl(null);
     setRemoveCover(true);
   };
@@ -167,7 +187,11 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
     formData.append('author', author.trim());
     formData.append('description', description.trim());
     formData.append('categoryId', categoryId);
-    if (coverFile) formData.append('coverImage', coverFile);
+    if (coverFile) {
+      formData.append('coverImage', coverFile);
+    } else if (coverImageUrl.trim()) {
+      formData.append('coverImageUrl', coverImageUrl.trim());
+    }
     if (removeCover) formData.append('removeCover', 'true');
     formData.append(
       'variants',
@@ -241,6 +265,8 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5">
             <ImageUpload
               previewUrl={previewUrl}
+              imageUrl={coverImageUrl}
+              onImageUrlChange={handleImageUrlChange}
               onFileSelect={handleFileSelect}
               onRemove={handleRemoveCover}
             />

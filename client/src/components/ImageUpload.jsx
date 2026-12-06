@@ -1,7 +1,13 @@
 import { useRef } from 'react';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { ImagePlus, Link2, Trash2 } from 'lucide-react';
 
-export default function ImageUpload({ previewUrl, onFileSelect, onRemove }) {
+export default function ImageUpload({
+  previewUrl,
+  imageUrl = '',
+  onImageUrlChange,
+  onFileSelect,
+  onRemove,
+}) {
   const inputRef = useRef(null);
 
   const handleFileChange = (e) => {
@@ -12,13 +18,17 @@ export default function ImageUpload({ previewUrl, onFileSelect, onRemove }) {
   };
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-start gap-3.5">
       <div
         onClick={() => inputRef.current?.click()}
         className="w-20 h-28 rounded-xl border-2 border-dashed border-forest-200 bg-cream-50 flex items-center justify-center overflow-hidden cursor-pointer hover:border-forest-500 transition shrink-0"
       >
         {previewUrl ? (
-          <img src={previewUrl} alt="Book cover preview" className="w-full h-full object-cover" />
+          <img
+            src={previewUrl}
+            alt="Book cover preview"
+            className="w-full h-full object-contain bg-cream-50"
+          />
         ) : (
           <div className="text-center px-2">
             <ImagePlus className="w-6 h-6 text-forest-600 mx-auto" />
@@ -29,7 +39,7 @@ export default function ImageUpload({ previewUrl, onFileSelect, onRemove }) {
         )}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="flex-1 min-w-0 space-y-2">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -49,8 +59,22 @@ export default function ImageUpload({ previewUrl, onFileSelect, onRemove }) {
             </button>
           )}
         </div>
+
+        {onImageUrlChange && (
+          <div className="relative">
+            <Link2 className="w-3.5 h-3.5 text-charcoal-light absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="url"
+              value={imageUrl}
+              onChange={(e) => onImageUrlChange(e.target.value)}
+              placeholder="Or paste image URL (https://...)"
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-surface-border bg-white text-xs focus:outline-none focus:border-forest-600"
+            />
+          </div>
+        )}
+
         <p className="text-[11px] text-charcoal-light">
-          JPG, PNG, or WebP up to 5 MB. Automatically optimized.
+          Upload JPG/PNG/WebP (up to 5 MB) or paste an image URL.
         </p>
       </div>
 
