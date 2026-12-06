@@ -100,8 +100,8 @@ test.after(async () => {
   }
 });
 
-test('1. 10 users log into the same account simultaneously', async () => {
-  const loginCalls = Array.from({ length: 10 }, () =>
+test('1. 15 users log into the same account simultaneously', async () => {
+  const loginCalls = Array.from({ length: 15 }, () =>
     request('/api/auth/login', {
       method: 'POST',
       body: { email: sharedEmail, password: sharedPassword },
@@ -113,7 +113,7 @@ test('1. 10 users log into the same account simultaneously', async () => {
     assert.equal(r.data.data.shop.id, shopId);
     assert.ok(r.data.data.token);
   }
-  tokens = results.map((r) => r.data.data.token);
+  tokens = results.slice(0, 10).map((r) => r.data.data.token);
   assert.equal(tokens.length, 10);
 });
 
@@ -408,4 +408,110 @@ test('9. Dashboard, Reports, SalesChart, and DB inventory totals match 100%', as
   const todayBucket = chart[chart.length - 1];
   assert.equal(todayBucket.revenue, dash.cards.todayRevenue);
   assert.equal(todayBucket.booksSold, dash.cards.booksSoldToday);
+});
+
+test('10. 15 simultaneous dashboard and catalog reads succeed consistently', async () => {
+  const reads = Array.from({ length: 15 }, (_, idx) =>
+    Promise.all([
+      request('/api/dashboard/summary', { token: tokens[idx % tokens.length] }),
+      request('/api/books?stockStatus=available&limit=100', { token: tokens[idx % tokens.length] }),
+    ])
+  );
+  const results = await Promise.all(reads);
+  const firstRevenue = results[0][0].data.data.cards.todayRevenue;
+  const firstStock = results[0][0].data.data.cards.availableStock;
+  for (const [dRes, bRes] of results) {
+    assert.equal(dRes.status, 200);
+    assert.equal(bRes.status, 200);
+    assert.equal(dRes.data.data.cards.todayRevenue, firstRevenue);
+    assert.equal(dRes.data.data.cards.availableStock, firstStock);
+  }
+});
+
+test('11. Stale price in checkout (expectedSubtotal) returns 409 Conflict instead of misbilling', async () => {
+  // Cashier thinks variantB costs 100 (subtotal 100), while manager updates price to 135
+  const bookRes = await request(`/api/books/${bookAId}`, { token: tokens[0] });
+  assert.equal(bookRes.status, 200);
+  const currentUpdatedAt = bookRes.data.data.updatedAt;
+
+  const editForm = new FormData();
+  editForm.append('title', 'Concurrent Book A Price Updated');
+  editForm.append('expectedUpdatedAt', currentUpdatedAt);
+  editForm.append(
+    'variants',
+    JSON.stringify([{ id: variantAId, language: 'Hindi', sellingPrice: 150 }])
+  );
+  const updRes = await request(`/api/books/${bookAId}`, {
+    method: 'PUT',
+    token: tokens[1],
+    body: editForm,
+  });
+  assert.equal(updRes.status, 200);
+
+  // Cashier with stale price 120 sends expectedSubtotal: 120 -> rejected cleanly with 409
+  const staleCheckout = await request('/api/sales', {
+    method: 'POST',
+    token: tokens[0],
+    body: {
+      items: [{ variantId: variantAId, quantity: 1 }],
+      expectedSubtotal: 120,
+      paymentMethod: 'CASH',
+    },
+  });
+  assert.equal(staleCheckout.status, 409);
+
+  // Checkout with updated price 150 succeeds
+  const freshCheckout = await request('/api/sales', {
+    method: 'POST',
+    token: tokens[0],
+    body: {
+      items: [{ variantId: variantAId, quantity: 1 }],
+      expectedSubtotal: 150,
+      paymentMethod: 'CASH',
+    },
+  });
+  assert.equal(freshCheckout.status, 201);
+});
+
+test('12. Concurrent book edits reject stale expectedUpdatedAt (409) and protect archived stock', async () => {
+  const bookRes = await request(`/api/books/${bookAId}`, { token: tokens[0] });
+  const staleTimestamp = bookRes.data.data.updatedAt;
+
+  // Manager A saves edit first
+  const form1 = new FormData();
+  form1.append('title', 'Concurrent Book A Final');
+  form1.append('expectedUpdatedAt', staleTimestamp);
+  form1.append('variants', JSON.stringify([{ id: variantAId, language: 'Hindi', sellingPrice: 150 }]));
+  const res1 = await request(`/api/books/${bookAId}`, {
+    method: 'PUT',
+    token: tokens[0],
+    body: form1,
+  });
+  assert.equal(res1.status, 200);
+
+  // Manager B tries to save with stale timestamp -> 409 Conflict
+  const form2 = new FormData();
+  form2.append('title', 'Stale Overwrite Attempt');
+  form2.append('expectedUpdatedAt', staleTimestamp);
+  form2.append('variants', JSON.stringify([{ id: variantAId, language: 'Hindi', sellingPrice: 99 }]));
+  const res2 = await request(`/api/books/${bookAId}`, {
+    method: 'PUT',
+    token: tokens[1],
+    body: form2,
+  });
+  assert.equal(res2.status, 409);
+
+  // Archiving book blocks subsequent stock update cleanly
+  const archRes = await request(`/api/books/${bookAId}`, {
+    method: 'DELETE',
+    token: tokens[0],
+  });
+  assert.equal(archRes.status, 200);
+
+  const stockAfterArchive = await request(`/api/variants/${variantAId}/stock`, {
+    method: 'PATCH',
+    token: tokens[1],
+    body: { mode: 'add', quantity: 5 },
+  });
+  assert.equal(stockAfterArchive.status, 400);
 });

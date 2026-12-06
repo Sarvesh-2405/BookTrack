@@ -10,6 +10,7 @@ const createSaleSchema = z.object({
     )
     .min(1, 'Please add at least one book to the sale cart'),
   discount: z.coerce.number().min(0, 'Discount cannot be negative').optional().default(0),
+  expectedSubtotal: z.coerce.number().min(0).optional(),
   customerName: z.string().trim().max(120).optional().nullable().or(z.literal('')),
   customerPhone: z.string().trim().max(30).optional().nullable().or(z.literal('')),
   paymentMethod: z.enum(['CASH', 'UPI', 'CARD', 'OTHER']).default('CASH'),

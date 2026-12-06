@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Plus, Trash2, Archive, ChevronDown, ChevronUp } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
+import { notifySyncNeeded } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { LANGUAGE_OPTIONS, getBookCoverUrl } from '../utils/formatters';
@@ -191,6 +192,9 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
     formData.append('author', author.trim());
     formData.append('description', description.trim());
     formData.append('categoryId', categoryId);
+    if (isEdit && book?.updatedAt) {
+      formData.append('expectedUpdatedAt', book.updatedAt);
+    }
     if (coverFile) {
       formData.append('coverImage', coverFile);
     } else if (coverImageUrl.trim()) {
@@ -225,10 +229,11 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
         ? await booksApi.update(book.id, formData)
         : await booksApi.create(formData);
       showToast(isEdit ? 'Book updated successfully.' : 'Book added to inventory!');
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       onSaved(saved);
       onClose();
     } catch (err) {
+      notifySyncNeeded();
       showToast(err.message || 'Failed to save book.', 'error');
     } finally {
       savingRef.current = false;
@@ -244,7 +249,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
       await booksApi.archive(book.id);
       showToast('Book archived. Past sales records remain intact.');
       setConfirmArchive(false);
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       onSaved();
       onClose();
     } catch (err) {

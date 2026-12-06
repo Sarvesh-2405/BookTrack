@@ -4,7 +4,8 @@ const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 const api = axios.create({
   baseURL: `${API_ORIGIN}/api`,
-  timeout: 20000,
+  // 60s accommodates Render free-tier cold starts (~50s) without aborting sales mid-flight
+  timeout: 60000,
 });
 
 api.interceptors.request.use((config) => {

@@ -18,6 +18,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { salesApi } from '../services/api';
+import { notifySyncNeeded } from '../hooks/useLiveSync';
 import { formatCurrency, getBookCoverUrl, PAYMENT_METHODS } from '../utils/formatters';
 import QuantitySelector from './QuantitySelector';
 import BookCoverPlaceholder from './BookCoverPlaceholder';
@@ -74,6 +75,7 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
             quantity: it.quantity,
           })),
           discount: Number(discount) || 0,
+          expectedSubtotal: totals.subtotal,
           customerName: customerName.trim() || null,
           customerPhone: customerPhone.trim() || null,
           paymentMethod,
@@ -82,14 +84,14 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
       );
 
       clearCart();
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       showToast(`Sale ${completedSale.receiptNumber} completed!`);
       if (onSaleCompleted) {
         onSaleCompleted(completedSale);
       }
     } catch (err) {
-      // Refresh catalog immediately so another seller's concurrent sale/stock change is reflected
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      // Refresh catalog immediately so another seller's concurrent sale/stock/price change is reflected
+      notifySyncNeeded();
       showToast(err.message || 'Failed to complete sale.', 'error');
     } finally {
       submittingRef.current = false;

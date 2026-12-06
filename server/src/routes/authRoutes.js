@@ -11,8 +11,8 @@ const {
 } = require('../validators/authValidator');
 
 const router = express.Router();
-// Allow generous bursts for 10+ staff logging in from the same stall Wi-Fi IP
-const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 120 });
+// Allow generous bursts for 10-20+ staff logging in from the same stall Wi-Fi IP
+const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 200 });
 
 router.post('/register', authLimiter, validate(registerSchema), authController.register);
 router.post('/login', authLimiter, validate(loginSchema), authController.login);

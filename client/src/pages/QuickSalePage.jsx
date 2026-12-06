@@ -68,7 +68,7 @@ export default function QuickSalePage() {
           categoryId,
           stockStatus: 'available',
           sort: 'title_asc',
-          limit: 40,
+          limit: 100,
         });
         if (reqId !== requestIdRef.current) return;
         const items = data.items || [];

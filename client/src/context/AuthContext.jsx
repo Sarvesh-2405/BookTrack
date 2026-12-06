@@ -37,8 +37,33 @@ export function AuthProvider({ children }) {
       setUser(null);
       setShop(null);
     };
+
+    const handleStorage = (e) => {
+      if (e.key === 'booktrack_token') {
+        loadSession();
+      }
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible' && localStorage.getItem('booktrack_token')) {
+        authApi
+          .me()
+          .then((data) => {
+            setUser(data.user);
+            setShop(data.shop);
+          })
+          .catch(() => {});
+      }
+    };
+
     window.addEventListener('booktrack:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('booktrack:unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('booktrack:unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, [loadSession]);
 
   const login = async (credentials) => {

@@ -3,7 +3,8 @@ const { AppError } = require('../utils/constants');
 const { getStockStatus } = require('../utils/receipt');
 const { variantInputSchema } = require('../validators/bookValidator');
 const { removeUploadedFile } = require('../middleware/upload');
-const { TX_OPTIONS, runWithRetry, lockVariantsByIds } = require('../utils/dbLock');
+const { TX_OPTIONS, runWithRetry, lockVariantsByIds, lockBookById } = require('../utils/dbLock');
+const { coalesceInFlight } = require('../utils/coalesce');
 
 function formatVariant(v) {
   return {
@@ -93,6 +94,9 @@ async function listBooks(shopId, query) {
 
   const pageNum = Math.max(1, Number(page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(limit) || 24));
+  const coalesceKey = `books:list:${shopId}:${search.trim()}:${language}:${categoryId}:${stockStatus}:${sort}:${includeArchived}:${pageNum}:${pageSize}`;
+
+  return coalesceInFlight(coalesceKey, async () => {
 
   const where = {
     shopId,
@@ -195,16 +199,17 @@ async function listBooks(shopId, query) {
     orderBy: { language: 'asc' },
   });
 
-  return {
-    items,
-    availableLanguages: languageRows.map((r) => r.language),
-    pagination: {
-      page: pageNum,
-      limit: pageSize,
-      total,
-      totalPages,
-    },
-  };
+    return {
+      items,
+      availableLanguages: languageRows.map((r) => r.language),
+      pagination: {
+        page: pageNum,
+        limit: pageSize,
+        total,
+        totalPages,
+      },
+    };
+  });
 }
 
 async function getBookById(shopId, bookId) {
@@ -317,28 +322,46 @@ async function createBook(shopId, userId, payload, coverImagePath) {
 }
 
 async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
-  const existing = await prisma.book.findFirst({
-    where: { id: bookId, shopId },
-  });
-
-  if (!existing) {
-    throw new AppError('Book not found.', 404);
-  }
-
-  let categoryId = payload.categoryId !== undefined ? payload.categoryId || null : existing.categoryId;
-  if (categoryId) {
-    const category = await prisma.category.findFirst({
-      where: { id: categoryId, shopId },
-    });
-    if (!category) {
-      throw new AppError('Selected category does not belong to your shop.', 400);
-    }
-  }
-
   const parsedVariants = payload.variants ? parseVariantsPayload(payload.variants) : null;
 
-  const updated = await runWithRetry(() =>
+  const { updatedBook, previousCoverImage } = await runWithRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockBookById(tx, shopId, bookId);
+
+      const existing = await tx.book.findFirst({
+        where: { id: bookId, shopId },
+      });
+
+      if (!existing) {
+        throw new AppError('Book not found.', 404);
+      }
+
+      if (
+        payload.expectedUpdatedAt &&
+        existing.updatedAt.toISOString() !== String(payload.expectedUpdatedAt)
+      ) {
+        throw new AppError(
+          'This book was updated by another user while you were editing. Close and reopen it to load the latest details.',
+          409
+        );
+      }
+
+      const categoryId =
+        payload.categoryId !== undefined ? payload.categoryId || null : existing.categoryId;
+      if (categoryId) {
+        const category = await tx.category.findFirst({
+          where: { id: categoryId, shopId },
+        });
+        if (!category) {
+          throw new AppError('Selected category does not belong to your shop.', 400);
+        }
+      }
+
+      if (parsedVariants) {
+        const existingIds = parsedVariants.filter((v) => v.id).map((v) => v.id);
+        await lockVariantsByIds(tx, shopId, existingIds);
+      }
+
       await tx.book.update({
         where: { id: bookId },
         data: {
@@ -356,9 +379,6 @@ async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
       });
 
       if (parsedVariants) {
-        const existingIds = parsedVariants.filter((v) => v.id).map((v) => v.id);
-        await lockVariantsByIds(tx, shopId, existingIds);
-
         for (const v of parsedVariants) {
           if (v.id) {
             const existingVar = await tx.bookVariant.findFirst({
@@ -432,7 +452,7 @@ async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
         }
       }
 
-      return tx.book.findUnique({
+      const freshBook = await tx.book.findUnique({
         where: { id: bookId },
         include: {
           category: true,
@@ -442,30 +462,45 @@ async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
           },
         },
       });
+
+      return { updatedBook: freshBook, previousCoverImage: existing.coverImage };
     }, TX_OPTIONS)
   );
 
-  if (newCoverImagePath && existing.coverImage && existing.coverImage !== newCoverImagePath) {
-    removeUploadedFile(existing.coverImage);
+  if (newCoverImagePath && previousCoverImage && previousCoverImage !== newCoverImagePath) {
+    removeUploadedFile(previousCoverImage);
   }
 
-  return formatBook(updated);
+  return formatBook(updatedBook);
 }
 
 async function archiveBook(shopId, bookId) {
-  const existing = await prisma.book.findFirst({
-    where: { id: bookId, shopId },
-  });
+  await runWithRetry(() =>
+    prisma.$transaction(async (tx) => {
+      await lockBookById(tx, shopId, bookId);
 
-  if (!existing) {
-    throw new AppError('Book not found.', 404);
-  }
+      const existing = await tx.book.findFirst({
+        where: { id: bookId, shopId },
+        include: { variants: { select: { id: true } } },
+      });
 
-  // Soft archive: preserves all historical sales and sale_items intact
-  await prisma.book.update({
-    where: { id: bookId },
-    data: { archivedAt: new Date() },
-  });
+      if (!existing) {
+        throw new AppError('Book not found.', 404);
+      }
+
+      await lockVariantsByIds(
+        tx,
+        shopId,
+        existing.variants.map((v) => v.id)
+      );
+
+      // Soft archive: preserves all historical sales and sale_items intact
+      await tx.book.update({
+        where: { id: bookId },
+        data: { archivedAt: new Date() },
+      });
+    }, TX_OPTIONS)
+  );
 
   return { message: 'Book archived from active inventory. Historical sales records remain preserved.' };
 }
@@ -548,11 +583,15 @@ async function updateVariantStock(shopId, userId, variantId, { mode, quantity, n
 
       const variant = await tx.bookVariant.findFirst({
         where: { id: variantId, shopId },
-        include: { book: { select: { title: true } } },
+        include: { book: { select: { title: true, archivedAt: true } } },
       });
 
       if (!variant) {
         throw new AppError('Book variant not found.', 404);
+      }
+
+      if (variant.isArchived || variant.book?.archivedAt) {
+        throw new AppError('Cannot update stock for an archived book.', 400);
       }
 
       const previousQuantity = variant.stockQuantity;

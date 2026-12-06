@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, PackagePlus, History } from 'lucide-react';
 import { variantsApi } from '../services/api';
+import { notifySyncNeeded } from '../hooks/useLiveSync';
 import { useToast } from '../context/ToastContext';
 import { formatDateTime } from '../utils/formatters';
 import ResponsiveDrawer from './ResponsiveDrawer';
@@ -52,11 +53,11 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
       showToast(
         `Stock updated to ${updated.stockQuantity} copies for ${book.title} (${variant.language}).`
       );
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       onUpdated();
       onClose();
     } catch (err) {
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       showToast(err.message || 'Failed to update stock.', 'error');
     } finally {
       savingRef.current = false;

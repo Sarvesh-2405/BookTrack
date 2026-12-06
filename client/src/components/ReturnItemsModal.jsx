@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { salesApi } from '../services/api';
+import { notifySyncNeeded } from '../hooks/useLiveSync';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/formatters';
 
@@ -50,11 +51,11 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
         items: selected,
       });
       showToast('Return processed and stock restored.');
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       onCompleted(updated);
       onClose();
     } catch (err) {
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       showToast(err.message || 'Failed to process return.', 'error');
     } finally {
       submittingRef.current = false;

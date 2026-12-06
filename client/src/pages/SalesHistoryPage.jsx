@@ -3,7 +3,7 @@ import { Receipt } from 'lucide-react';
 import { salesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { useLiveSync } from '../hooks/useLiveSync';
+import { notifySyncNeeded, useLiveSync } from '../hooks/useLiveSync';
 import SearchBar from '../components/SearchBar';
 import DateRangeFilter from '../components/DateRangeFilter';
 import SalesTable from '../components/SalesTable';
@@ -103,10 +103,10 @@ export default function SalesHistoryPage() {
       showToast(`Sale ${updated.receiptNumber} cancelled and stock restored.`);
       setSelectedSale(updated);
       setCancelTarget(null);
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       fetchSales({ silent: true });
     } catch (err) {
-      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      notifySyncNeeded();
       showToast(err.message, 'error');
     } finally {
       cancellingRef.current = false;

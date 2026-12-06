@@ -57,9 +57,21 @@ async function lockSaleById(tx, shopId, saleId) {
   `;
 }
 
+/**
+ * Acquires a row-level FOR UPDATE lock on a book record before concurrent edits or archiving.
+ */
+async function lockBookById(tx, shopId, bookId) {
+  await tx.$queryRaw`
+    SELECT id FROM "books"
+    WHERE id = ${bookId} AND "shop_id" = ${shopId}
+    FOR UPDATE
+  `;
+}
+
 module.exports = {
   TX_OPTIONS,
   runWithRetry,
   lockVariantsByIds,
   lockSaleById,
+  lockBookById,
 };

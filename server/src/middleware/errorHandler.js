@@ -36,6 +36,20 @@ function errorHandler(err, req, res, next) {
     });
   }
 
+  if (err.code === 'P2003') {
+    return res.status(409).json({
+      success: false,
+      message: 'Referenced record was modified or removed by another user. Please refresh and try again.',
+    });
+  }
+
+  if (err.code === 'P2024' || err.code === 'P2034') {
+    return res.status(503).json({
+      success: false,
+      message: 'Server is busy handling concurrent updates. Please try again in a moment.',
+    });
+  }
+
   if (err.code === 'P2023') {
     return res.status(400).json({
       success: false,

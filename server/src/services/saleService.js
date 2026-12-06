@@ -171,6 +171,17 @@ async function createSale(shopId, userId, payload) {
           }
 
           const discount = Number((payload.discount || 0).toFixed(2));
+          if (
+            payload.expectedSubtotal !== undefined &&
+            Math.abs(subtotal - Number(payload.expectedSubtotal)) > 0.01
+          ) {
+            throw new AppError(
+              `Book prices were updated while billing (subtotal changed from ${Number(
+                payload.expectedSubtotal
+              ).toFixed(2)} to ${subtotal.toFixed(2)}). Please review your cart and try again.`,
+              409
+            );
+          }
           if (discount > subtotal) {
             throw new AppError('Discount cannot exceed the sale subtotal.', 400);
           }

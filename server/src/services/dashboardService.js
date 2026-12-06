@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { coalesceInFlight } = require('../utils/coalesce');
 
 function getNetSaleAmount(sale) {
   if (sale.status === 'CANCELLED' || sale.status === 'RETURNED') return 0;
@@ -18,203 +19,193 @@ function getNetBooksSold(sale) {
 }
 
 async function getDashboardSummary(shopId) {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  return coalesceInFlight(`dashboard:summary:${shopId}`, async () => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
 
-  const [
-    totalBooks,
-    activeVariants,
-    monthSales,
-    recentSalesRaw,
-    allValidSaleItems,
-  ] = await Promise.all([
-    prisma.book.count({
-      where: { shopId, archivedAt: null },
-    }),
-    prisma.bookVariant.findMany({
-      where: {
-        shopId,
-        isArchived: false,
-        book: { archivedAt: null },
-      },
-      include: {
-        book: {
-          select: {
-            id: true,
-            title: true,
-            author: true,
-            coverImage: true,
-            category: { select: { name: true } },
+    const [
+      totalBooks,
+      activeVariants,
+      monthSales,
+      recentSalesRaw,
+      topSellingRaw,
+    ] = await Promise.all([
+      prisma.book.count({
+        where: { shopId, archivedAt: null },
+      }),
+      prisma.bookVariant.findMany({
+        where: {
+          shopId,
+          isArchived: false,
+          book: { archivedAt: null },
+        },
+        include: {
+          book: {
+            select: {
+              id: true,
+              title: true,
+              author: true,
+              coverImage: true,
+              category: { select: { name: true } },
+            },
           },
         },
-      },
-    }),
-    prisma.sale.findMany({
-      where: {
-        shopId,
-        createdAt: { gte: startOfMonth },
-        status: { in: ['COMPLETED', 'PARTIALLY_RETURNED'] },
-      },
-      include: {
-        items: true,
-        adjustments: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    }),
-    prisma.sale.findMany({
-      where: {
-        shopId,
-        status: { not: 'CANCELLED' },
-      },
-      include: {
-        items: true,
-        adjustments: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 6,
-    }),
-    prisma.saleItem.findMany({
-      where: {
-        sale: {
+      }),
+      prisma.sale.findMany({
+        where: {
+          shopId,
+          createdAt: { gte: startOfMonth },
+          status: { in: ['COMPLETED', 'PARTIALLY_RETURNED'] },
+        },
+        include: {
+          items: true,
+          adjustments: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.sale.findMany({
+        where: {
           shopId,
           status: { in: ['COMPLETED', 'PARTIALLY_RETURNED'] },
         },
-      },
-      include: {
-        book: {
-          select: { id: true, title: true, coverImage: true },
+        include: {
+          items: true,
+          adjustments: true,
         },
-      },
-    }),
-  ]);
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+      }),
+      prisma.$queryRaw`
+        SELECT
+          si."book_id" AS "bookId",
+          COALESCE(MAX(b.title), MAX(si."book_title_snapshot")) AS title,
+          MAX(b."cover_image") AS "coverImage",
+          SUM(GREATEST(0, si.quantity - si."returned_quantity"))::int AS "quantitySold",
+          SUM(GREATEST(0, si.quantity - si."returned_quantity") * si."unit_price")::float8 AS revenue
+        FROM "sale_items" si
+        INNER JOIN "sales" s ON s.id = si."sale_id"
+        LEFT JOIN "books" b ON b.id = si."book_id"
+        WHERE s."shop_id" = ${shopId}
+          AND s.status IN ('COMPLETED', 'PARTIALLY_RETURNED')
+        GROUP BY si."book_id"
+        HAVING SUM(GREATEST(0, si.quantity - si."returned_quantity")) > 0
+        ORDER BY "quantitySold" DESC
+        LIMIT 5
+      `,
+    ]);
 
-  let availableStock = 0;
-  let outOfStockVariants = 0;
-  const lowStockAlerts = [];
+    let availableStock = 0;
+    let outOfStockVariants = 0;
+    const lowStockAlerts = [];
 
-  for (const v of activeVariants) {
-    availableStock += v.stockQuantity;
-    if (v.stockQuantity === 0) {
-      outOfStockVariants += 1;
+    for (const v of activeVariants) {
+      availableStock += v.stockQuantity;
+      if (v.stockQuantity === 0) {
+        outOfStockVariants += 1;
+      }
+      if (v.stockQuantity <= v.lowStockThreshold) {
+        lowStockAlerts.push({
+          variantId: v.id,
+          bookId: v.book.id,
+          title: v.book.title,
+          author: v.book.author,
+          coverImage: v.book.coverImage,
+          categoryName: v.book.category?.name || null,
+          language: v.language,
+          edition: v.edition,
+          stockQuantity: v.stockQuantity,
+          lowStockThreshold: v.lowStockThreshold,
+          sellingPrice: Number(v.sellingPrice),
+          status: v.stockQuantity === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
+        });
+      }
     }
-    if (v.stockQuantity <= v.lowStockThreshold) {
-      lowStockAlerts.push({
-        variantId: v.id,
-        bookId: v.book.id,
-        title: v.book.title,
-        author: v.book.author,
-        coverImage: v.book.coverImage,
-        categoryName: v.book.category?.name || null,
-        language: v.language,
-        edition: v.edition,
-        stockQuantity: v.stockQuantity,
-        lowStockThreshold: v.lowStockThreshold,
-        sellingPrice: Number(v.sellingPrice),
-        status: v.stockQuantity === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
-      });
-    }
-  }
 
-  lowStockAlerts.sort((a, b) => a.stockQuantity - b.stockQuantity);
+    lowStockAlerts.sort((a, b) => a.stockQuantity - b.stockQuantity);
 
-  let todayRevenue = 0;
-  let booksSoldToday = 0;
-  let monthRevenue = 0;
+    let todayRevenue = 0;
+    let booksSoldToday = 0;
+    let monthRevenue = 0;
 
-  const dailyClosingSummary = {
-    totalSales: 0,
-    totalBooksSold: 0,
-    totalRevenue: 0,
-    cashSales: 0,
-    upiSales: 0,
-    cardSales: 0,
-    otherSales: 0,
-  };
-
-  for (const sale of monthSales) {
-    const netAmount = getNetSaleAmount(sale);
-    const netBooks = getNetBooksSold(sale);
-    monthRevenue += netAmount;
-
-    if (sale.createdAt >= startOfToday) {
-      todayRevenue += netAmount;
-      booksSoldToday += netBooks;
-      dailyClosingSummary.totalSales += 1;
-      dailyClosingSummary.totalBooksSold += netBooks;
-      dailyClosingSummary.totalRevenue += netAmount;
-
-      if (sale.paymentMethod === 'CASH') dailyClosingSummary.cashSales += netAmount;
-      else if (sale.paymentMethod === 'UPI') dailyClosingSummary.upiSales += netAmount;
-      else if (sale.paymentMethod === 'CARD') dailyClosingSummary.cardSales += netAmount;
-      else dailyClosingSummary.otherSales += netAmount;
-    }
-  }
-
-  // Aggregate top selling books across completed sales
-  const topMap = new Map();
-  for (const item of allValidSaleItems) {
-    const netQty = Math.max(0, item.quantity - item.returnedQuantity);
-    if (netQty === 0) continue;
-
-    const key = item.bookId;
-    const prev = topMap.get(key) || {
-      bookId: item.bookId,
-      title: item.book?.title || item.bookTitleSnapshot,
-      coverImage: item.book?.coverImage || null,
-      quantitySold: 0,
-      revenue: 0,
+    const dailyClosingSummary = {
+      totalSales: 0,
+      totalBooksSold: 0,
+      totalRevenue: 0,
+      cashSales: 0,
+      upiSales: 0,
+      cardSales: 0,
+      otherSales: 0,
     };
 
-    prev.quantitySold += netQty;
-    prev.revenue += Number(item.unitPrice) * netQty;
-    topMap.set(key, prev);
-  }
+    for (const sale of monthSales) {
+      const netAmount = getNetSaleAmount(sale);
+      const netBooks = getNetBooksSold(sale);
+      monthRevenue += netAmount;
 
-  const topSellingBooks = Array.from(topMap.values())
-    .sort((a, b) => b.quantitySold - a.quantitySold)
-    .slice(0, 5);
+      if (sale.createdAt >= startOfToday) {
+        todayRevenue += netAmount;
+        booksSoldToday += netBooks;
+        dailyClosingSummary.totalSales += 1;
+        dailyClosingSummary.totalBooksSold += netBooks;
+        dailyClosingSummary.totalRevenue += netAmount;
 
-  const recentSales = recentSalesRaw.map((sale) => {
-    const firstItem = sale.items[0];
-    const totalItems = sale.items.reduce((s, it) => s + it.quantity, 0);
+        if (sale.paymentMethod === 'CASH') dailyClosingSummary.cashSales += netAmount;
+        else if (sale.paymentMethod === 'UPI') dailyClosingSummary.upiSales += netAmount;
+        else if (sale.paymentMethod === 'CARD') dailyClosingSummary.cardSales += netAmount;
+        else dailyClosingSummary.otherSales += netAmount;
+      }
+    }
+
+    const topSellingBooks = (topSellingRaw || []).map((row) => ({
+      bookId: row.bookId,
+      title: row.title,
+      coverImage: row.coverImage || null,
+      quantitySold: Number(row.quantitySold) || 0,
+      revenue: Number((Number(row.revenue) || 0).toFixed(2)),
+    }));
+
+    const recentSales = recentSalesRaw.map((sale) => {
+      const activeItems = sale.items.filter((it) => it.quantity - it.returnedQuantity > 0);
+      const firstItem = activeItems[0] || sale.items[0];
+      return {
+        id: sale.id,
+        receiptNumber: sale.receiptNumber,
+        primaryBookTitle: firstItem ? firstItem.bookTitleSnapshot : 'Book Sale',
+        primaryLanguage: firstItem ? firstItem.languageSnapshot : '',
+        extraItemsCount: Math.max(0, activeItems.length - 1),
+        quantitySold: getNetBooksSold(sale),
+        totalAmount: Number(getNetSaleAmount(sale).toFixed(2)),
+        paymentMethod: sale.paymentMethod,
+        status: sale.status,
+        createdAt: sale.createdAt,
+      };
+    });
+
     return {
-      id: sale.id,
-      receiptNumber: sale.receiptNumber,
-      primaryBookTitle: firstItem ? firstItem.bookTitleSnapshot : 'Book Sale',
-      primaryLanguage: firstItem ? firstItem.languageSnapshot : '',
-      extraItemsCount: Math.max(0, sale.items.length - 1),
-      quantitySold: totalItems,
-      totalAmount: Number(sale.totalAmount),
-      paymentMethod: sale.paymentMethod,
-      status: sale.status,
-      createdAt: sale.createdAt,
+      cards: {
+        totalBooks,
+        totalVariants: activeVariants.length,
+        availableStock,
+        outOfStockBooks: outOfStockVariants,
+        booksSoldToday,
+        todayRevenue: Number(todayRevenue.toFixed(2)),
+        monthRevenue: Number(monthRevenue.toFixed(2)),
+      },
+      dailyClosingSummary: {
+        ...dailyClosingSummary,
+        totalRevenue: Number(dailyClosingSummary.totalRevenue.toFixed(2)),
+        cashSales: Number(dailyClosingSummary.cashSales.toFixed(2)),
+        upiSales: Number(dailyClosingSummary.upiSales.toFixed(2)),
+        cardSales: Number(dailyClosingSummary.cardSales.toFixed(2)),
+        otherSales: Number(dailyClosingSummary.otherSales.toFixed(2)),
+      },
+      recentSales,
+      topSellingBooks,
+      lowStockAlerts: lowStockAlerts.slice(0, 12),
+      totalLowStockCount: lowStockAlerts.length,
     };
   });
-
-  return {
-    cards: {
-      totalBooks,
-      totalVariants: activeVariants.length,
-      availableStock,
-      outOfStockBooks: outOfStockVariants,
-      booksSoldToday,
-      todayRevenue: Number(todayRevenue.toFixed(2)),
-      monthRevenue: Number(monthRevenue.toFixed(2)),
-    },
-    dailyClosingSummary: {
-      ...dailyClosingSummary,
-      totalRevenue: Number(dailyClosingSummary.totalRevenue.toFixed(2)),
-      cashSales: Number(dailyClosingSummary.cashSales.toFixed(2)),
-      upiSales: Number(dailyClosingSummary.upiSales.toFixed(2)),
-      cardSales: Number(dailyClosingSummary.cardSales.toFixed(2)),
-      otherSales: Number(dailyClosingSummary.otherSales.toFixed(2)),
-    },
-    recentSales,
-    topSellingBooks,
-    lowStockAlerts: lowStockAlerts.slice(0, 12),
-    totalLowStockCount: lowStockAlerts.length,
-  };
 }
 
 function toLocalDateKey(date) {
