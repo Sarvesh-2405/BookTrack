@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen,
@@ -17,6 +17,7 @@ import {
 import { dashboardApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { formatCurrency, formatDateTime, getBookCoverUrl } from '../utils/formatters';
 import SummaryCard from '../components/SummaryCard';
 import DashboardChart from '../components/DashboardChart';
@@ -33,6 +34,7 @@ export default function DashboardPage() {
   const [chartRange, setChartRange] = useState('daily');
   const [loading, setLoading] = useState(true);
   const [stockModalData, setStockModalData] = useState(null);
+  const requestIdRef = useRef(0);
   const [guideDismissed, setGuideDismissed] = useState(() => {
     try {
       return localStorage.getItem('booktrack_guide_dismissed') === '1';
@@ -41,24 +43,38 @@ export default function DashboardPage() {
     }
   });
 
-  const loadDashboard = useCallback(async () => {
-    try {
-      const [sumRes, chartRes] = await Promise.all([
-        dashboardApi.summary(),
-        dashboardApi.salesChart(chartRange),
-      ]);
-      setSummary(sumRes);
-      setChartData(chartRes);
-    } catch (err) {
-      showToast(err.message || 'Failed to load dashboard.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [chartRange, showToast]);
+  const loadDashboard = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++requestIdRef.current;
+      try {
+        const [sumRes, chartRes] = await Promise.all([
+          dashboardApi.summary(),
+          dashboardApi.salesChart(chartRange),
+        ]);
+        if (reqId !== requestIdRef.current) return;
+        setSummary(sumRes);
+        setChartData(chartRes);
+      } catch (err) {
+        if (!silent) {
+          showToast(err.message || 'Failed to load dashboard.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [chartRange, showToast]
+  );
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useLiveSync(loadDashboard, {
+    intervalMs: 20000,
+    paused: Boolean(stockModalData),
+  });
 
   const handleRangeChange = async (nextRange) => {
     setChartRange(nextRange);

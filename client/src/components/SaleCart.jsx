@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   ShoppingBag,
@@ -43,6 +43,7 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
     setCustomerPhone,
     paymentMethod,
     setPaymentMethod,
+    checkoutKey,
     totals,
     updateQuantity,
     removeItem,
@@ -50,38 +51,48 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
   } = useCart();
 
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [cartListRef] = useAutoAnimate({ duration: 200 });
   const [showExtras, setShowExtras] = useState(
     Boolean(customerName || customerPhone || Number(discount) > 0)
   );
 
   const handleCompleteSale = async () => {
+    if (submittingRef.current) return;
     if (items.length === 0) {
       showToast('Add at least one book to complete the sale.', 'error');
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      const completedSale = await salesApi.create({
-        items: items.map((it) => ({
-          variantId: it.variantId,
-          quantity: it.quantity,
-        })),
-        discount: Number(discount) || 0,
-        customerName: customerName.trim() || null,
-        customerPhone: customerPhone.trim() || null,
-        paymentMethod,
-      });
+      const completedSale = await salesApi.create(
+        {
+          items: items.map((it) => ({
+            variantId: it.variantId,
+            quantity: it.quantity,
+          })),
+          discount: Number(discount) || 0,
+          customerName: customerName.trim() || null,
+          customerPhone: customerPhone.trim() || null,
+          paymentMethod,
+        },
+        checkoutKey
+      );
 
       clearCart();
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       showToast(`Sale ${completedSale.receiptNumber} completed!`);
       if (onSaleCompleted) {
         onSaleCompleted(completedSale);
       }
     } catch (err) {
+      // Refresh catalog immediately so another seller's concurrent sale/stock change is reflected
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       showToast(err.message || 'Failed to complete sale.', 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

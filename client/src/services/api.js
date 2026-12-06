@@ -69,7 +69,12 @@ export const variantsApi = {
 };
 
 export const salesApi = {
-  create: (data) => api.post('/sales', data).then((r) => r.data.data),
+  create: (data, idempotencyKey) =>
+    api
+      .post('/sales', data, {
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      })
+      .then((r) => r.data.data),
   parseVoiceCommand: (data) => api.post('/sales/voice-parse', data).then((r) => r.data.data),
   list: (params) => api.get('/sales', { params }).then((r) => r.data.data),
   get: (id) => api.get(`/sales/${id}`).then((r) => r.data.data),

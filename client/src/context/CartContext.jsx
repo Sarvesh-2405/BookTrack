@@ -1,16 +1,52 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from './ToastContext';
 
 const CartContext = createContext(null);
 
+function createCheckoutKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `bt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function CartProvider({ children }) {
   const { showToast } = useToast();
   const [items, setItems] = useState([]);
-  const [discount, setDiscount] = useState(0);
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('CASH');
-  const [notes, setNotes] = useState('');
+  const [discount, setDiscountState] = useState(0);
+  const [customerName, setCustomerNameState] = useState('');
+  const [customerPhone, setCustomerPhoneState] = useState('');
+  const [paymentMethod, setPaymentMethodState] = useState('CASH');
+  const [notes, setNotesState] = useState('');
+  const [checkoutKey, setCheckoutKey] = useState(createCheckoutKey);
+  const itemsRef = useRef(items);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  const rotateCheckoutKey = () => setCheckoutKey(createCheckoutKey());
+
+  const setDiscount = (val) => {
+    rotateCheckoutKey();
+    setDiscountState(val);
+  };
+  const setCustomerName = (val) => {
+    rotateCheckoutKey();
+    setCustomerNameState(val);
+  };
+  const setCustomerPhone = (val) => {
+    rotateCheckoutKey();
+    setCustomerPhoneState(val);
+  };
+  const setPaymentMethod = (val) => {
+    rotateCheckoutKey();
+    setPaymentMethodState(val);
+  };
+  const setNotes = (val) => {
+    rotateCheckoutKey();
+    setNotesState(val);
+  };
 
   const addItem = (book, variant, qty = 1) => {
     if (!variant) return;
@@ -19,6 +55,7 @@ export function CartProvider({ children }) {
       return;
     }
 
+    rotateCheckoutKey();
     setItems((prev) => {
       const existing = prev.find((i) => i.variantId === variant.id);
       if (existing) {
@@ -33,7 +70,12 @@ export function CartProvider({ children }) {
         showToast(`Updated ${book.title} (${variant.language}) to ${nextQty} in cart.`);
         return prev.map((i) =>
           i.variantId === variant.id
-            ? { ...i, quantity: nextQty, maxStock: variant.stockQuantity }
+            ? {
+                ...i,
+                quantity: nextQty,
+                maxStock: variant.stockQuantity,
+                unitPrice: Number(variant.sellingPrice),
+              }
             : i
         );
       }
@@ -71,6 +113,7 @@ export function CartProvider({ children }) {
       return;
     }
 
+    rotateCheckoutKey();
     setItems((prev) =>
       prev.map((item) => {
         if (item.variantId !== variantId) return item;
@@ -84,17 +127,95 @@ export function CartProvider({ children }) {
   };
 
   const removeItem = (variantId) => {
+    rotateCheckoutKey();
     setItems((prev) => prev.filter((item) => item.variantId !== variantId));
   };
 
   const clearCart = () => {
     setItems([]);
-    setDiscount(0);
-    setCustomerName('');
-    setCustomerPhone('');
-    setPaymentMethod('CASH');
-    setNotes('');
+    setDiscountState(0);
+    setCustomerNameState('');
+    setCustomerPhoneState('');
+    setPaymentMethodState('CASH');
+    setNotesState('');
+    rotateCheckoutKey();
   };
+
+  /**
+   * Synchronizes items already in this device's cart with fresh inventory counts & prices
+   * fetched from the server (e.g. when another user on the same account sells or restocks books).
+   */
+  const syncCartWithBooks = useCallback(
+    (books) => {
+      const currentItems = itemsRef.current;
+      if (!Array.isArray(books) || books.length === 0 || currentItems.length === 0) return;
+
+      const freshVariants = new Map();
+      for (const b of books) {
+        for (const v of b.variants || []) {
+          freshVariants.set(v.id, v);
+        }
+      }
+
+      let changed = false;
+      const nextItems = [];
+      const notifications = [];
+
+      for (const item of currentItems) {
+        const fresh = freshVariants.get(item.variantId);
+        if (!fresh) {
+          nextItems.push(item);
+          continue;
+        }
+
+        const latestStock = Number(fresh.stockQuantity);
+        const latestPrice = Number(fresh.sellingPrice);
+
+        if (latestStock <= 0) {
+          changed = true;
+          notifications.push(
+            `${item.title} (${item.language}) is now out of stock and was removed from your cart.`
+          );
+          continue;
+        }
+
+        if (item.quantity > latestStock) {
+          changed = true;
+          notifications.push(
+            `Only ${latestStock} copies left for ${item.title} (${item.language}). Cart quantity adjusted.`
+          );
+          nextItems.push({
+            ...item,
+            maxStock: latestStock,
+            quantity: latestStock,
+            unitPrice: latestPrice,
+          });
+          continue;
+        }
+
+        if (item.maxStock !== latestStock || item.unitPrice !== latestPrice) {
+          changed = true;
+          nextItems.push({
+            ...item,
+            maxStock: latestStock,
+            unitPrice: latestPrice,
+          });
+        } else {
+          nextItems.push(item);
+        }
+      }
+
+      if (changed) {
+        itemsRef.current = nextItems;
+        setItems(nextItems);
+        setCheckoutKey(createCheckoutKey());
+        for (const msg of notifications) {
+          showToast(msg, 'error');
+        }
+      }
+    },
+    [showToast]
+  );
 
   const totals = useMemo(() => {
     const totalItems = items.reduce((sum, it) => sum + it.quantity, 0);
@@ -128,11 +249,13 @@ export function CartProvider({ children }) {
         setPaymentMethod,
         notes,
         setNotes,
+        checkoutKey,
         totals,
         addItem,
         updateQuantity,
         removeItem,
         clearCart,
+        syncCartWithBooks,
         getItemQuantity,
       }}
     >

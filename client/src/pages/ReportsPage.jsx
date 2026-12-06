@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FileSpreadsheet,
   IndianRupee,
@@ -18,6 +18,7 @@ import {
 import { reportsApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { formatCurrency } from '../utils/formatters';
 import SummaryCard from '../components/SummaryCard';
 import DateRangeFilter from '../components/DateRangeFilter';
@@ -42,30 +43,44 @@ export default function ReportsPage() {
   const [inventoryReport, setInventoryReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exportingType, setExportingType] = useState('');
+  const requestIdRef = useRef(0);
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [salesRes, invRes] = await Promise.all([
-        reportsApi.sales({
-          period,
-          startDate: period === 'custom' ? startDate : undefined,
-          endDate: period === 'custom' ? endDate : undefined,
-        }),
-        reportsApi.inventory(),
-      ]);
-      setSalesReport(salesRes);
-      setInventoryReport(invRes);
-    } catch (err) {
-      showToast(err.message || 'Failed to load reports.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [period, startDate, endDate, showToast]);
+  const loadReports = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++requestIdRef.current;
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const [salesRes, invRes] = await Promise.all([
+          reportsApi.sales({
+            period,
+            startDate: period === 'custom' ? startDate : undefined,
+            endDate: period === 'custom' ? endDate : undefined,
+          }),
+          reportsApi.inventory(),
+        ]);
+        if (reqId !== requestIdRef.current) return;
+        setSalesReport(salesRes);
+        setInventoryReport(invRes);
+      } catch (err) {
+        if (!silent) {
+          showToast(err.message || 'Failed to load reports.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [period, startDate, endDate, showToast]
+  );
 
   useEffect(() => {
     loadReports();
   }, [loadReports]);
+
+  useLiveSync(loadReports, { intervalMs: 25000 });
 
   const handleExport = async (type) => {
     setExportingType(type);

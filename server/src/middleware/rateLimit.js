@@ -10,6 +10,14 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30 } = {}) {
 
     const key = req.ip || req.socket?.remoteAddress || 'unknown';
     const now = Date.now();
+
+    // Prevent unbounded growth on long-running servers
+    if (hits.size > 500) {
+      for (const [entryKey, entryVal] of hits.entries()) {
+        if (now > entryVal.resetAt) hits.delete(entryKey);
+      }
+    }
+
     const record = hits.get(key);
 
     if (!record || now > record.resetAt) {

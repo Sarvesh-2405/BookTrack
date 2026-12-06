@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Plus, Trash2, Archive, ChevronDown, ChevronUp } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -41,8 +41,10 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
   const [removeCover, setRemoveCover] = useState(false);
   const [variants, setVariants] = useState([createEmptyVariant(defaultThreshold)]);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const archivingRef = useRef(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
 
   useEffect(() => {
@@ -76,6 +78,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
               sellingPrice: String(v.sellingPrice),
               purchaseCost: v.purchaseCost !== null && v.purchaseCost !== undefined ? String(v.purchaseCost) : '',
               stockQuantity: String(v.stockQuantity),
+              initialStockQuantity: Number(v.stockQuantity),
               lowStockThreshold: v.lowStockThreshold ?? defaultThreshold,
               isbn: v.isbn || '',
               sku: v.sku || '',
@@ -161,6 +164,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!title.trim()) {
       showToast('Book title is required.', 'error');
       return;
@@ -196,46 +200,57 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
     formData.append(
       'variants',
       JSON.stringify(
-        variants.map((v) => ({
-          ...(v.id ? { id: v.id } : {}),
-          language: v.language,
-          edition: v.edition,
-          sellingPrice: Number(v.sellingPrice),
-          purchaseCost: v.purchaseCost === '' ? null : Number(v.purchaseCost),
-          stockQuantity: Number(v.stockQuantity),
-          lowStockThreshold: Number(v.lowStockThreshold) || 0,
-          isbn: v.isbn,
-          sku: v.sku,
-        }))
+        variants.map((v) => {
+          const parsedStock = Number(v.stockQuantity);
+          const includeStock = !v.id || parsedStock !== v.initialStockQuantity;
+          return {
+            ...(v.id ? { id: v.id } : {}),
+            language: v.language,
+            edition: v.edition,
+            sellingPrice: Number(v.sellingPrice),
+            purchaseCost: v.purchaseCost === '' ? null : Number(v.purchaseCost),
+            ...(includeStock ? { stockQuantity: parsedStock } : {}),
+            lowStockThreshold: Number(v.lowStockThreshold) || 0,
+            isbn: v.isbn,
+            sku: v.sku,
+          };
+        })
       )
     );
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const saved = isEdit
         ? await booksApi.update(book.id, formData)
         : await booksApi.create(formData);
       showToast(isEdit ? 'Book updated successfully.' : 'Book added to inventory!');
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       onSaved(saved);
       onClose();
     } catch (err) {
       showToast(err.message || 'Failed to save book.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleArchive = async () => {
+    if (archivingRef.current) return;
+    archivingRef.current = true;
     setArchiving(true);
     try {
       await booksApi.archive(book.id);
       showToast('Book archived. Past sales records remain intact.');
       setConfirmArchive(false);
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       onSaved();
       onClose();
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
+      archivingRef.current = false;
       setArchiving(false);
     }
   };

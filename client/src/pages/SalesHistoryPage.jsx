@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Receipt } from 'lucide-react';
 import { salesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import SearchBar from '../components/SearchBar';
 import DateRangeFilter from '../components/DateRangeFilter';
 import SalesTable from '../components/SalesTable';
@@ -31,6 +32,8 @@ export default function SalesHistoryPage() {
   const [selectedSale, setSelectedSale] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
+  const requestIdRef = useRef(0);
   const [returnTarget, setReturnTarget] = useState(null);
 
   useEffect(() => {
@@ -41,30 +44,46 @@ export default function SalesHistoryPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const fetchSales = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await salesApi.list({
-        period,
-        startDate: period === 'custom' ? startDate : undefined,
-        endDate: period === 'custom' ? endDate : undefined,
-        paymentMethod,
-        search: debouncedSearch,
-        page,
-        limit: 20,
-      });
-      setSales(data.items || []);
-      setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
-    } catch (err) {
-      showToast(err.message || 'Failed to load sales history.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [period, startDate, endDate, paymentMethod, debouncedSearch, page, showToast]);
+  const fetchSales = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++requestIdRef.current;
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const data = await salesApi.list({
+          period,
+          startDate: period === 'custom' ? startDate : undefined,
+          endDate: period === 'custom' ? endDate : undefined,
+          paymentMethod,
+          search: debouncedSearch,
+          page,
+          limit: 20,
+        });
+        if (reqId !== requestIdRef.current) return;
+        setSales(data.items || []);
+        setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
+      } catch (err) {
+        if (!silent) {
+          showToast(err.message || 'Failed to load sales history.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [period, startDate, endDate, paymentMethod, debouncedSearch, page, showToast]
+  );
 
   useEffect(() => {
     fetchSales();
   }, [fetchSales]);
+
+  useLiveSync(fetchSales, {
+    intervalMs: 20000,
+    paused: Boolean(selectedSale || cancelTarget || returnTarget),
+  });
 
   const handleOpenSale = async (sale) => {
     try {
@@ -76,17 +95,21 @@ export default function SalesHistoryPage() {
   };
 
   const handleConfirmCancel = async () => {
-    if (!cancelTarget) return;
+    if (!cancelTarget || cancellingRef.current) return;
+    cancellingRef.current = true;
     setCancelling(true);
     try {
       const updated = await salesApi.cancel(cancelTarget.id, 'Cancelled from sales history');
       showToast(`Sale ${updated.receiptNumber} cancelled and stock restored.`);
       setSelectedSale(updated);
       setCancelTarget(null);
-      fetchSales();
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
+      fetchSales({ silent: true });
     } catch (err) {
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       showToast(err.message, 'error');
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   };

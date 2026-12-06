@@ -6,8 +6,10 @@ const crypto = require('crypto');
  */
 function generateReceiptNumber() {
   const now = new Date();
-  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const randomPart = crypto.randomBytes(4).toString('hex').toUpperCase();
   return `BT-${datePart}-${randomPart}`;
 }
 

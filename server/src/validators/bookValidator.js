@@ -11,7 +11,7 @@ const variantInputSchema = z.object({
     (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
     z.number().nonnegative('Purchase cost cannot be negative').nullable().optional()
   ),
-  stockQuantity: z.coerce.number().int().min(0, 'Stock quantity cannot be negative'),
+  stockQuantity: z.coerce.number().int().min(0, 'Stock quantity cannot be negative').optional(),
   lowStockThreshold: z.coerce.number().int().min(0).max(1000).optional().default(5),
 });
 

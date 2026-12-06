@@ -19,6 +19,7 @@ import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { formatCurrency, getBookCoverUrl, LANGUAGE_OPTIONS } from '../utils/formatters';
 import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
@@ -34,7 +35,7 @@ import BookCoverPlaceholder from '../components/BookCoverPlaceholder';
 
 export default function BooksPage() {
   const { shop } = useAuth();
-  const { totals, addItem, updateQuantity, getItemQuantity } = useCart();
+  const { totals, addItem, updateQuantity, getItemQuantity, syncCartWithBooks } = useCart();
   const { showToast } = useToast();
   const { openVoiceModal } = useOutletContext() || {};
   const [searchParams, setSearchParams] = useSearchParams();
@@ -46,6 +47,7 @@ export default function BooksPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const hasLoadedRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -83,37 +85,55 @@ export default function BooksPage() {
     categoriesApi.list().then(setCategories).catch(() => {});
   }, []);
 
-  const fetchBooks = useCallback(async () => {
-    if (!hasLoadedRef.current) {
-      setInitialLoading(true);
-    } else {
-      setFetching(true);
-    }
-    try {
-      const data = await booksApi.list({
-        search: debouncedSearch,
-        categoryId,
-        language,
-        stockStatus,
-        sort,
-        page,
-        limit: 20,
-      });
-      setBooks(data.items || []);
-      setAvailableLanguages(data.availableLanguages || []);
-      setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
-      hasLoadedRef.current = true;
-    } catch (err) {
-      showToast(err.message || 'Failed to load books.', 'error');
-    } finally {
-      setInitialLoading(false);
-      setFetching(false);
-    }
-  }, [debouncedSearch, categoryId, language, stockStatus, sort, page, showToast]);
+  const fetchBooks = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++requestIdRef.current;
+      if (!silent) {
+        if (!hasLoadedRef.current) {
+          setInitialLoading(true);
+        } else {
+          setFetching(true);
+        }
+      }
+      try {
+        const data = await booksApi.list({
+          search: debouncedSearch,
+          categoryId,
+          language,
+          stockStatus,
+          sort,
+          page,
+          limit: 20,
+        });
+        if (reqId !== requestIdRef.current) return;
+        const items = data.items || [];
+        setBooks(items);
+        syncCartWithBooks(items);
+        setAvailableLanguages(data.availableLanguages || []);
+        setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
+        hasLoadedRef.current = true;
+      } catch (err) {
+        if (!silent) {
+          showToast(err.message || 'Failed to load books.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current && !silent) {
+          setInitialLoading(false);
+          setFetching(false);
+        }
+      }
+    },
+    [debouncedSearch, categoryId, language, stockStatus, sort, page, showToast, syncCartWithBooks]
+  );
 
   useEffect(() => {
     fetchBooks();
   }, [fetchBooks]);
+
+  useLiveSync(fetchBooks, {
+    intervalMs: 15000,
+    paused: bookModalOpen || Boolean(stockTarget),
+  });
 
   const languageFilterOptions = Array.from(
     new Set([...availableLanguages, ...LANGUAGE_OPTIONS])

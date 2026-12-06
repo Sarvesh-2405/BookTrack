@@ -217,6 +217,13 @@ async function getDashboardSummary(shopId) {
   };
 }
 
+function toLocalDateKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
 async function getSalesChart(shopId, range = 'daily') {
   const now = new Date();
   const buckets = [];
@@ -291,7 +298,7 @@ async function getSalesChart(shopId, range = 'daily') {
     for (let i = 0; i < 14; i++) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
-      const key = d.toISOString().slice(0, 10);
+      const key = toLocalDateKey(d);
       const label = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
       buckets.push({ key, label, revenue: 0, booksSold: 0, salesCount: 0 });
     }
@@ -307,9 +314,7 @@ async function getSalesChart(shopId, range = 'daily') {
 
     const bucketMap = new Map(buckets.map((b) => [b.key, b]));
     for (const sale of sales) {
-      const localDate = new Date(sale.createdAt.getTime() - sale.createdAt.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 10);
+      const localDate = toLocalDateKey(sale.createdAt);
       const bucket = bucketMap.get(localDate);
       if (bucket) {
         bucket.revenue += getNetSaleAmount(sale);

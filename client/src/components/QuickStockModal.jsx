@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, PackagePlus, History } from 'lucide-react';
 import { variantsApi } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -12,6 +12,7 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
   const [quantity, setQuantity] = useState('10');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [movements, setMovements] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -33,12 +34,14 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
     const qtyNum = Number(quantity);
     if (Number.isNaN(qtyNum) || qtyNum < 0) {
       showToast('Enter a valid non-negative quantity.', 'error');
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const updated = await variantsApi.updateStock(variant.id, {
@@ -49,11 +52,14 @@ export default function QuickStockModal({ open, book, variant, onClose, onUpdate
       showToast(
         `Stock updated to ${updated.stockQuantity} copies for ${book.title} (${variant.language}).`
       );
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       onUpdated();
       onClose();
     } catch (err) {
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       showToast(err.message || 'Failed to update stock.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

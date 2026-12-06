@@ -11,6 +11,7 @@ import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { formatCurrency } from '../utils/formatters';
 import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
@@ -24,7 +25,7 @@ import { CardGridSkeleton } from '../components/LoadingSkeleton';
 
 export default function QuickSalePage() {
   const { shop } = useAuth();
-  const { totals, addItem, updateQuantity, getItemQuantity } = useCart();
+  const { totals, addItem, updateQuantity, getItemQuantity, syncCartWithBooks } = useCart();
   const { showToast } = useToast();
   const { openVoiceModal } = useOutletContext() || {};
 
@@ -34,6 +35,7 @@ export default function QuickSalePage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const hasLoadedRef = useRef(false);
+  const requestIdRef = useRef(0);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -50,42 +52,56 @@ export default function QuickSalePage() {
     categoriesApi.list().then(setCategories).catch(() => {});
   }, []);
 
-  const loadBooks = useCallback(async () => {
-    if (!hasLoadedRef.current) {
-      setInitialLoading(true);
-    } else {
-      setFetching(true);
-    }
-    try {
-      const data = await booksApi.list({
-        search: debouncedSearch,
-        categoryId,
-        stockStatus: 'available',
-        sort: 'title_asc',
-        limit: 40,
-      });
-      const items = data.items || [];
-      setBooks(items);
-      if (!debouncedSearch && !categoryId) {
-        setQuickTapBooks(items.slice(0, 8));
+  const loadBooks = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++requestIdRef.current;
+      if (!silent) {
+        if (!hasLoadedRef.current) {
+          setInitialLoading(true);
+        } else {
+          setFetching(true);
+        }
       }
-      hasLoadedRef.current = true;
-    } catch (err) {
-      showToast(err.message || 'Failed to load books.', 'error');
-    } finally {
-      setInitialLoading(false);
-      setFetching(false);
-    }
-  }, [debouncedSearch, categoryId, showToast]);
+      try {
+        const data = await booksApi.list({
+          search: debouncedSearch,
+          categoryId,
+          stockStatus: 'available',
+          sort: 'title_asc',
+          limit: 40,
+        });
+        if (reqId !== requestIdRef.current) return;
+        const items = data.items || [];
+        setBooks(items);
+        syncCartWithBooks(items);
+        if (!debouncedSearch && !categoryId) {
+          setQuickTapBooks(items.slice(0, 8));
+        }
+        hasLoadedRef.current = true;
+      } catch (err) {
+        if (!silent) {
+          showToast(err.message || 'Failed to load books.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current && !silent) {
+          setInitialLoading(false);
+          setFetching(false);
+        }
+      }
+    },
+    [debouncedSearch, categoryId, showToast, syncCartWithBooks]
+  );
 
   useEffect(() => {
     loadBooks();
   }, [loadBooks]);
 
+  useLiveSync(loadBooks, { intervalMs: 15000 });
+
   const handleSaleCompleted = (sale) => {
     setMobileCartOpen(false);
     setCompletedSale(sale);
-    loadBooks();
+    loadBooks({ silent: true });
   };
 
   return (

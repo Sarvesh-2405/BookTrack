@@ -3,6 +3,7 @@ const { AppError } = require('../utils/constants');
 const { getStockStatus } = require('../utils/receipt');
 const { variantInputSchema } = require('../validators/bookValidator');
 const { removeUploadedFile } = require('../middleware/upload');
+const { TX_OPTIONS, runWithRetry, lockVariantsByIds } = require('../utils/dbLock');
 
 function formatVariant(v) {
   return {
@@ -68,6 +69,9 @@ function parseVariantsPayload(rawVariants) {
     const res = variantInputSchema.safeParse(item);
     if (!res.success) {
       throw new AppError(res.error.issues[0]?.message || 'Invalid variant data.', 400);
+    }
+    if (!res.data.id && res.data.stockQuantity === undefined) {
+      throw new AppError(`Stock quantity is required for ${res.data.language}.`, 400);
     }
     parsedVariants.push(res.data);
   }
@@ -333,105 +337,113 @@ async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
 
   const parsedVariants = payload.variants ? parseVariantsPayload(payload.variants) : null;
 
-  const updated = await prisma.$transaction(async (tx) => {
-    await tx.book.update({
-      where: { id: bookId },
-      data: {
-        title: payload.title !== undefined ? payload.title.trim() : existing.title,
-        author: payload.author !== undefined ? payload.author?.trim() || null : existing.author,
-        description:
-          payload.description !== undefined ? payload.description?.trim() || null : existing.description,
-        categoryId,
-        ...(newCoverImagePath ? { coverImage: newCoverImagePath } : {}),
-        ...(payload.removeCover === 'true' || payload.removeCover === true
-          ? { coverImage: null }
-          : {}),
-        ...(payload.restore === true || payload.restore === 'true' ? { archivedAt: null } : {}),
-      },
-    });
+  const updated = await runWithRetry(() =>
+    prisma.$transaction(async (tx) => {
+      await tx.book.update({
+        where: { id: bookId },
+        data: {
+          title: payload.title !== undefined ? payload.title.trim() : existing.title,
+          author: payload.author !== undefined ? payload.author?.trim() || null : existing.author,
+          description:
+            payload.description !== undefined ? payload.description?.trim() || null : existing.description,
+          categoryId,
+          ...(newCoverImagePath ? { coverImage: newCoverImagePath } : {}),
+          ...(payload.removeCover === 'true' || payload.removeCover === true
+            ? { coverImage: null }
+            : {}),
+          ...(payload.restore === true || payload.restore === 'true' ? { archivedAt: null } : {}),
+        },
+      });
 
-    if (parsedVariants) {
-      for (const v of parsedVariants) {
-        if (v.id) {
-          const existingVar = await tx.bookVariant.findFirst({
-            where: { id: v.id, bookId, shopId },
-          });
-          if (!existingVar) {
-            throw new AppError('Variant not found for this book.', 404);
-          }
+      if (parsedVariants) {
+        const existingIds = parsedVariants.filter((v) => v.id).map((v) => v.id);
+        await lockVariantsByIds(tx, shopId, existingIds);
 
-          const diff = v.stockQuantity - existingVar.stockQuantity;
-          await tx.bookVariant.update({
-            where: { id: existingVar.id },
-            data: {
-              language: v.language,
-              edition: v.edition?.trim() || null,
-              isbn: v.isbn?.trim() || null,
-              sku: v.sku?.trim() || null,
-              sellingPrice: v.sellingPrice,
-              purchaseCost: v.purchaseCost ?? null,
-              stockQuantity: v.stockQuantity,
-              lowStockThreshold: v.lowStockThreshold ?? 5,
-            },
-          });
+        for (const v of parsedVariants) {
+          if (v.id) {
+            const existingVar = await tx.bookVariant.findFirst({
+              where: { id: v.id, bookId, shopId },
+            });
+            if (!existingVar) {
+              throw new AppError('Variant not found for this book.', 404);
+            }
 
-          if (diff !== 0) {
+            const hasExplicitStock = v.stockQuantity !== undefined;
+            const nextStock = hasExplicitStock ? v.stockQuantity : existingVar.stockQuantity;
+            const diff = nextStock - existingVar.stockQuantity;
+
+            await tx.bookVariant.update({
+              where: { id: existingVar.id },
+              data: {
+                language: v.language,
+                edition: v.edition?.trim() || null,
+                isbn: v.isbn?.trim() || null,
+                sku: v.sku?.trim() || null,
+                sellingPrice: v.sellingPrice,
+                purchaseCost: v.purchaseCost ?? null,
+                ...(hasExplicitStock ? { stockQuantity: v.stockQuantity } : {}),
+                lowStockThreshold: v.lowStockThreshold ?? 5,
+              },
+            });
+
+            if (diff !== 0) {
+              await tx.stockMovement.create({
+                data: {
+                  shopId,
+                  variantId: existingVar.id,
+                  performedByUserId: userId,
+                  movementType: diff > 0 ? 'RESTOCK' : 'ADJUSTMENT',
+                  quantity: diff,
+                  previousQuantity: existingVar.stockQuantity,
+                  newQuantity: nextStock,
+                  notes: 'Updated via Edit Book form',
+                },
+              });
+            }
+          } else {
+            const createdVar = await tx.bookVariant.create({
+              data: {
+                shopId,
+                bookId,
+                language: v.language,
+                edition: v.edition?.trim() || null,
+                isbn: v.isbn?.trim() || null,
+                sku: v.sku?.trim() || null,
+                sellingPrice: v.sellingPrice,
+                purchaseCost: v.purchaseCost ?? null,
+                stockQuantity: v.stockQuantity ?? 0,
+                lowStockThreshold: v.lowStockThreshold ?? 5,
+              },
+            });
+
             await tx.stockMovement.create({
               data: {
                 shopId,
-                variantId: existingVar.id,
+                variantId: createdVar.id,
                 performedByUserId: userId,
-                movementType: diff > 0 ? 'RESTOCK' : 'ADJUSTMENT',
-                quantity: diff,
-                previousQuantity: existingVar.stockQuantity,
-                newQuantity: v.stockQuantity,
-                notes: 'Updated via Edit Book form',
+                movementType: 'INITIAL',
+                quantity: v.stockQuantity ?? 0,
+                previousQuantity: 0,
+                newQuantity: v.stockQuantity ?? 0,
+                notes: 'New language variant added',
               },
             });
           }
-        } else {
-          const createdVar = await tx.bookVariant.create({
-            data: {
-              shopId,
-              bookId,
-              language: v.language,
-              edition: v.edition?.trim() || null,
-              isbn: v.isbn?.trim() || null,
-              sku: v.sku?.trim() || null,
-              sellingPrice: v.sellingPrice,
-              purchaseCost: v.purchaseCost ?? null,
-              stockQuantity: v.stockQuantity,
-              lowStockThreshold: v.lowStockThreshold ?? 5,
-            },
-          });
-
-          await tx.stockMovement.create({
-            data: {
-              shopId,
-              variantId: createdVar.id,
-              performedByUserId: userId,
-              movementType: 'INITIAL',
-              quantity: v.stockQuantity,
-              previousQuantity: 0,
-              newQuantity: v.stockQuantity,
-              notes: 'New language variant added',
-            },
-          });
         }
       }
-    }
 
-    return tx.book.findUnique({
-      where: { id: bookId },
-      include: {
-        category: true,
-        variants: {
-          where: { isArchived: false },
-          orderBy: { createdAt: 'asc' },
+      return tx.book.findUnique({
+        where: { id: bookId },
+        include: {
+          category: true,
+          variants: {
+            where: { isArchived: false },
+            orderBy: { createdAt: 'asc' },
+          },
         },
-      },
-    });
-  });
+      });
+    }, TX_OPTIONS)
+  );
 
   if (newCoverImagePath && existing.coverImage && existing.coverImage !== newCoverImagePath) {
     removeUploadedFile(existing.coverImage);
@@ -529,67 +541,72 @@ async function updateVariant(shopId, variantId, payload) {
 }
 
 async function updateVariantStock(shopId, userId, variantId, { mode, quantity, notes }) {
-  const result = await prisma.$transaction(async (tx) => {
-    const variant = await tx.bookVariant.findFirst({
-      where: { id: variantId, shopId },
-      include: { book: { select: { title: true } } },
-    });
+  const result = await runWithRetry(() =>
+    prisma.$transaction(async (tx) => {
+      // Lock variant row BEFORE reading stockQuantity so concurrent restocks & sales serialize cleanly
+      await lockVariantsByIds(tx, shopId, [variantId]);
 
-    if (!variant) {
-      throw new AppError('Book variant not found.', 404);
-    }
-
-    const previousQuantity = variant.stockQuantity;
-    let newQuantity = previousQuantity;
-    let movementType = 'ADJUSTMENT';
-
-    if (mode === 'add') {
-      newQuantity = previousQuantity + quantity;
-      movementType = 'RESTOCK';
-    } else if (mode === 'subtract') {
-      newQuantity = previousQuantity - quantity;
-      if (newQuantity < 0) {
-        throw new AppError(
-          `Cannot subtract ${quantity} copies. Only ${previousQuantity} copies available.`,
-          400
-        );
-      }
-      movementType = 'ADJUSTMENT';
-    } else if (mode === 'set') {
-      newQuantity = quantity;
-      movementType = newQuantity > previousQuantity ? 'RESTOCK' : 'ADJUSTMENT';
-    }
-
-    const delta = newQuantity - previousQuantity;
-
-    const updated = await tx.bookVariant.update({
-      where: { id: variantId },
-      data: { stockQuantity: newQuantity },
-    });
-
-    if (delta !== 0) {
-      await tx.stockMovement.create({
-        data: {
-          shopId,
-          variantId,
-          performedByUserId: userId,
-          movementType,
-          quantity: delta,
-          previousQuantity,
-          newQuantity,
-          notes:
-            notes?.trim() ||
-            (mode === 'add'
-              ? `Added ${quantity} copies to stock`
-              : mode === 'subtract'
-              ? `Removed ${quantity} copies from stock`
-              : `Stock set to ${newQuantity}`),
-        },
+      const variant = await tx.bookVariant.findFirst({
+        where: { id: variantId, shopId },
+        include: { book: { select: { title: true } } },
       });
-    }
 
-    return updated;
-  });
+      if (!variant) {
+        throw new AppError('Book variant not found.', 404);
+      }
+
+      const previousQuantity = variant.stockQuantity;
+      let newQuantity = previousQuantity;
+      let movementType = 'ADJUSTMENT';
+
+      if (mode === 'add') {
+        newQuantity = previousQuantity + quantity;
+        movementType = 'RESTOCK';
+      } else if (mode === 'subtract') {
+        newQuantity = previousQuantity - quantity;
+        if (newQuantity < 0) {
+          throw new AppError(
+            `Cannot subtract ${quantity} copies. Only ${previousQuantity} copies available.`,
+            400
+          );
+        }
+        movementType = 'ADJUSTMENT';
+      } else if (mode === 'set') {
+        newQuantity = quantity;
+        movementType = newQuantity > previousQuantity ? 'RESTOCK' : 'ADJUSTMENT';
+      }
+
+      const delta = newQuantity - previousQuantity;
+
+      const updated = await tx.bookVariant.update({
+        where: { id: variantId },
+        data: { stockQuantity: newQuantity },
+      });
+
+      if (delta !== 0) {
+        await tx.stockMovement.create({
+          data: {
+            shopId,
+            variantId,
+            performedByUserId: userId,
+            movementType,
+            quantity: delta,
+            previousQuantity,
+            newQuantity,
+            notes:
+              notes?.trim() ||
+              (mode === 'add'
+                ? `Added ${quantity} copies to stock`
+                : mode === 'subtract'
+                ? `Removed ${quantity} copies from stock`
+                : `Stock set to ${newQuantity}`),
+          },
+        });
+      }
+
+      return updated;
+    }, TX_OPTIONS)
+  );
 
   return formatVariant(result);
 }

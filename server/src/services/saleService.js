@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { AppError } = require('../utils/constants');
 const { generateReceiptNumber } = require('../utils/receipt');
+const { TX_OPTIONS, runWithRetry, lockVariantsByIds, lockSaleById } = require('../utils/dbLock');
 
 function buildDateFilter(period, startDate, endDate) {
   const now = new Date();
@@ -93,143 +94,147 @@ function serializeSale(sale) {
 }
 
 async function createSale(shopId, userId, payload) {
-  // Combine any duplicate variant entries in the incoming cart
+  // Combine any duplicate variant entries and sort deterministically to prevent deadlocks
   const mergedMap = new Map();
   for (const item of payload.items) {
     mergedMap.set(item.variantId, (mergedMap.get(item.variantId) || 0) + item.quantity);
   }
-  const requestedItems = Array.from(mergedMap.entries()).map(([variantId, quantity]) => ({
-    variantId,
-    quantity,
-  }));
+  const requestedItems = Array.from(mergedMap.entries())
+    .map(([variantId, quantity]) => ({ variantId, quantity }))
+    .sort((a, b) => a.variantId.localeCompare(b.variantId));
 
-  const createdSale = await prisma.$transaction(async (tx) => {
-    const variantIds = requestedItems.map((i) => i.variantId);
-    const variants = await tx.bookVariant.findMany({
-      where: {
-        id: { in: variantIds },
-        shopId,
-        isArchived: false,
-        book: { archivedAt: null },
-      },
-      include: {
-        book: true,
-      },
-    });
+  const createdSale = await runWithRetry(async () => {
+    let receiptAttempts = 0;
+    while (true) {
+      receiptAttempts += 1;
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const variantIds = requestedItems.map((i) => i.variantId);
+          // Lock all variant rows in sorted order BEFORE reading stockQuantity
+          await lockVariantsByIds(tx, shopId, variantIds);
 
-    const variantMap = new Map(variants.map((v) => [v.id, v]));
+          const variants = await tx.bookVariant.findMany({
+            where: {
+              id: { in: variantIds },
+              shopId,
+              isArchived: false,
+              book: { archivedAt: null },
+            },
+            include: {
+              book: true,
+            },
+          });
 
-    let subtotal = 0;
-    const preparedLines = [];
+          const variantMap = new Map(variants.map((v) => [v.id, v]));
 
-    for (const reqItem of requestedItems) {
-      const variant = variantMap.get(reqItem.variantId);
-      if (!variant) {
-        throw new AppError('One or more selected books are unavailable in your inventory.', 404);
+          let subtotal = 0;
+          const preparedLines = [];
+
+          for (const reqItem of requestedItems) {
+            const variant = variantMap.get(reqItem.variantId);
+            if (!variant) {
+              throw new AppError('One or more selected books are unavailable in your inventory.', 404);
+            }
+
+            if (variant.stockQuantity < reqItem.quantity) {
+              throw new AppError(
+                `Insufficient stock for "${variant.book.title}" (${variant.language}). Only ${variant.stockQuantity} copies available.`,
+                400
+              );
+            }
+
+            const previousQuantity = variant.stockQuantity;
+            const newQuantity = previousQuantity - reqItem.quantity;
+
+            await tx.bookVariant.update({
+              where: { id: variant.id },
+              data: { stockQuantity: { decrement: reqItem.quantity } },
+            });
+
+            const unitPrice = Number(variant.sellingPrice);
+            const lineSubtotal = Number((unitPrice * reqItem.quantity).toFixed(2));
+            subtotal = Number((subtotal + lineSubtotal).toFixed(2));
+
+            preparedLines.push({
+              bookId: variant.bookId,
+              variantId: variant.id,
+              bookTitleSnapshot: variant.book.title,
+              authorSnapshot: variant.book.author,
+              languageSnapshot: variant.language,
+              editionSnapshot: variant.edition,
+              quantity: reqItem.quantity,
+              unitPrice,
+              subtotal: lineSubtotal,
+              previousQuantity,
+              newQuantity,
+            });
+          }
+
+          const discount = Number((payload.discount || 0).toFixed(2));
+          if (discount > subtotal) {
+            throw new AppError('Discount cannot exceed the sale subtotal.', 400);
+          }
+
+          const totalAmount = Number((subtotal - discount).toFixed(2));
+          const receiptNumber = generateReceiptNumber();
+
+          const sale = await tx.sale.create({
+            data: {
+              shopId,
+              soldByUserId: userId,
+              receiptNumber,
+              customerName: payload.customerName?.trim() || null,
+              customerPhone: payload.customerPhone?.trim() || null,
+              subtotal,
+              discount,
+              totalAmount,
+              paymentMethod: payload.paymentMethod,
+              status: 'COMPLETED',
+              notes: payload.notes?.trim() || null,
+              items: {
+                create: preparedLines.map((line) => ({
+                  bookId: line.bookId,
+                  variantId: line.variantId,
+                  bookTitleSnapshot: line.bookTitleSnapshot,
+                  authorSnapshot: line.authorSnapshot,
+                  languageSnapshot: line.languageSnapshot,
+                  editionSnapshot: line.editionSnapshot,
+                  quantity: line.quantity,
+                  unitPrice: line.unitPrice,
+                  subtotal: line.subtotal,
+                })),
+              },
+            },
+            include: {
+              items: true,
+              shop: true,
+              soldBy: { select: { id: true, name: true } },
+            },
+          });
+
+          await tx.stockMovement.createMany({
+            data: preparedLines.map((line) => ({
+              shopId,
+              variantId: line.variantId,
+              performedByUserId: userId,
+              movementType: 'SALE',
+              quantity: -line.quantity,
+              previousQuantity: line.previousQuantity,
+              newQuantity: line.newQuantity,
+              referenceId: sale.id,
+              notes: `Sold via receipt ${receiptNumber}`,
+            })),
+          });
+
+          return sale;
+        }, TX_OPTIONS);
+      } catch (err) {
+        if (err?.code === 'P2002' && receiptAttempts < 3) {
+          continue;
+        }
+        throw err;
       }
-
-      // Atomic conditional stock decrement to prevent concurrent overselling
-      const updateResult = await tx.bookVariant.updateMany({
-        where: {
-          id: variant.id,
-          shopId,
-          stockQuantity: { gte: reqItem.quantity },
-        },
-        data: {
-          stockQuantity: { decrement: reqItem.quantity },
-        },
-      });
-
-      if (updateResult.count === 0) {
-        const current = await tx.bookVariant.findUnique({
-          where: { id: variant.id },
-          select: { stockQuantity: true },
-        });
-        const available = current ? current.stockQuantity : 0;
-        throw new AppError(
-          `Insufficient stock for "${variant.book.title}" (${variant.language}). Only ${available} copies available.`,
-          400
-        );
-      }
-
-      const unitPrice = Number(variant.sellingPrice);
-      const lineSubtotal = Number((unitPrice * reqItem.quantity).toFixed(2));
-      subtotal = Number((subtotal + lineSubtotal).toFixed(2));
-
-      preparedLines.push({
-        bookId: variant.bookId,
-        variantId: variant.id,
-        bookTitleSnapshot: variant.book.title,
-        authorSnapshot: variant.book.author,
-        languageSnapshot: variant.language,
-        editionSnapshot: variant.edition,
-        quantity: reqItem.quantity,
-        unitPrice,
-        subtotal: lineSubtotal,
-        previousQuantity: variant.stockQuantity,
-        newQuantity: variant.stockQuantity - reqItem.quantity,
-      });
     }
-
-    const discount = Number((payload.discount || 0).toFixed(2));
-    if (discount > subtotal) {
-      throw new AppError('Discount cannot exceed the sale subtotal.', 400);
-    }
-
-    const totalAmount = Number((subtotal - discount).toFixed(2));
-    const receiptNumber = generateReceiptNumber();
-
-    const sale = await tx.sale.create({
-      data: {
-        shopId,
-        soldByUserId: userId,
-        receiptNumber,
-        customerName: payload.customerName?.trim() || null,
-        customerPhone: payload.customerPhone?.trim() || null,
-        subtotal,
-        discount,
-        totalAmount,
-        paymentMethod: payload.paymentMethod,
-        status: 'COMPLETED',
-        notes: payload.notes?.trim() || null,
-        items: {
-          create: preparedLines.map((line) => ({
-            bookId: line.bookId,
-            variantId: line.variantId,
-            bookTitleSnapshot: line.bookTitleSnapshot,
-            authorSnapshot: line.authorSnapshot,
-            languageSnapshot: line.languageSnapshot,
-            editionSnapshot: line.editionSnapshot,
-            quantity: line.quantity,
-            unitPrice: line.unitPrice,
-            subtotal: line.subtotal,
-          })),
-        },
-      },
-      include: {
-        items: true,
-        shop: true,
-        soldBy: { select: { id: true, name: true } },
-      },
-    });
-
-    for (const line of preparedLines) {
-      await tx.stockMovement.create({
-        data: {
-          shopId,
-          variantId: line.variantId,
-          performedByUserId: userId,
-          movementType: 'SALE',
-          quantity: -line.quantity,
-          previousQuantity: line.previousQuantity,
-          newQuantity: line.newQuantity,
-          referenceId: sale.id,
-          notes: `Sold via receipt ${receiptNumber}`,
-        },
-      });
-    }
-
-    return sale;
   });
 
   return serializeSale(createdSale);
@@ -318,218 +323,274 @@ async function getSaleById(shopId, saleId) {
 }
 
 async function cancelSale(shopId, userId, saleId, reason) {
-  const updated = await prisma.$transaction(async (tx) => {
-    const sale = await tx.sale.findFirst({
-      where: { id: saleId, shopId },
-      include: { items: true },
-    });
+  const updated = await runWithRetry(() =>
+    prisma.$transaction(async (tx) => {
+      // Serialize concurrent cancel/return requests on the same receipt
+      await lockSaleById(tx, shopId, saleId);
 
-    if (!sale) {
-      throw new AppError('Sale record not found.', 404);
-    }
-
-    if (sale.status === 'CANCELLED' || sale.status === 'RETURNED') {
-      throw new AppError('This sale has already been cancelled or fully returned.', 400);
-    }
-
-    const restoredItems = [];
-
-    for (const item of sale.items) {
-      const remainingQty = item.quantity - item.returnedQuantity;
-      if (remainingQty <= 0) continue;
-
-      const variant = await tx.bookVariant.findFirst({
-        where: { id: item.variantId, shopId },
+      const sale = await tx.sale.findFirst({
+        where: { id: saleId, shopId },
+        include: {
+          items: { orderBy: { variantId: 'asc' } },
+          adjustments: { select: { refundAmount: true } },
+        },
       });
 
-      if (variant) {
-        const previousQuantity = variant.stockQuantity;
-        const newQuantity = previousQuantity + remainingQty;
+      if (!sale) {
+        throw new AppError('Sale record not found.', 404);
+      }
 
-        await tx.bookVariant.update({
-          where: { id: variant.id },
-          data: { stockQuantity: newQuantity },
+      if (sale.status === 'CANCELLED' || sale.status === 'RETURNED') {
+        throw new AppError('This sale has already been cancelled or fully returned.', 400);
+      }
+
+      const variantIds = sale.items
+        .filter((it) => it.quantity - it.returnedQuantity > 0)
+        .map((it) => it.variantId);
+      await lockVariantsByIds(tx, shopId, variantIds);
+
+      const lockedVariants = variantIds.length
+        ? await tx.bookVariant.findMany({
+            where: { id: { in: variantIds }, shopId },
+          })
+        : [];
+      const variantMap = new Map(lockedVariants.map((v) => [v.id, v]));
+
+      const restoredItems = [];
+
+      for (const item of sale.items) {
+        const remainingQty = item.quantity - item.returnedQuantity;
+        if (remainingQty <= 0) continue;
+
+        const variant = variantMap.get(item.variantId);
+
+        if (variant) {
+          const previousQuantity = variant.stockQuantity;
+          const newQuantity = previousQuantity + remainingQty;
+          variant.stockQuantity = newQuantity;
+
+          await tx.bookVariant.update({
+            where: { id: variant.id },
+            data: { stockQuantity: { increment: remainingQty } },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              shopId,
+              variantId: variant.id,
+              performedByUserId: userId,
+              movementType: 'CANCELLATION',
+              quantity: remainingQty,
+              previousQuantity,
+              newQuantity,
+              referenceId: sale.id,
+              notes: `Cancelled sale ${sale.receiptNumber}${reason ? `: ${reason}` : ''}`,
+            },
+          });
+        }
+
+        await tx.saleItem.update({
+          where: { id: item.id },
+          data: { returnedQuantity: item.quantity },
         });
 
-        await tx.stockMovement.create({
-          data: {
-            shopId,
-            variantId: variant.id,
-            performedByUserId: userId,
-            movementType: 'CANCELLATION',
-            quantity: remainingQty,
-            previousQuantity,
-            newQuantity,
-            referenceId: sale.id,
-            notes: `Cancelled sale ${sale.receiptNumber}${reason ? `: ${reason}` : ''}`,
-          },
+        restoredItems.push({
+          saleItemId: item.id,
+          bookTitle: item.bookTitleSnapshot,
+          language: item.languageSnapshot,
+          quantityRestored: remainingQty,
         });
       }
 
-      await tx.saleItem.update({
-        where: { id: item.id },
-        data: { returnedQuantity: item.quantity },
+      const priorRefunds = (sale.adjustments || []).reduce(
+        (sum, adj) => sum + Number(adj.refundAmount),
+        0
+      );
+      const refundAmount = Math.max(0, Number((Number(sale.totalAmount) - priorRefunds).toFixed(2)));
+
+      await tx.saleAdjustment.create({
+        data: {
+          shopId,
+          saleId: sale.id,
+          performedByUserId: userId,
+          adjustmentType: 'CANCEL',
+          reason: reason?.trim() || 'Sale cancelled by seller',
+          refundAmount,
+          itemsJson: restoredItems,
+        },
       });
 
-      restoredItems.push({
-        saleItemId: item.id,
-        bookTitle: item.bookTitleSnapshot,
-        language: item.languageSnapshot,
-        quantityRestored: remainingQty,
+      return tx.sale.update({
+        where: { id: sale.id },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelReason: reason?.trim() || 'Cancelled by seller',
+        },
+        include: {
+          items: true,
+          adjustments: { orderBy: { createdAt: 'desc' } },
+          shop: true,
+          soldBy: { select: { id: true, name: true } },
+        },
       });
-    }
-
-    const refundAmount = Number(sale.totalAmount);
-
-    await tx.saleAdjustment.create({
-      data: {
-        shopId,
-        saleId: sale.id,
-        performedByUserId: userId,
-        adjustmentType: 'CANCEL',
-        reason: reason?.trim() || 'Sale cancelled by seller',
-        refundAmount,
-        itemsJson: restoredItems,
-      },
-    });
-
-    return tx.sale.update({
-      where: { id: sale.id },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancelReason: reason?.trim() || 'Cancelled by seller',
-      },
-      include: {
-        items: true,
-        adjustments: { orderBy: { createdAt: 'desc' } },
-        shop: true,
-        soldBy: { select: { id: true, name: true } },
-      },
-    });
-  });
+    }, TX_OPTIONS)
+  );
 
   return serializeSale(updated);
 }
 
 async function returnSaleItems(shopId, userId, saleId, payload) {
-  const updated = await prisma.$transaction(async (tx) => {
-    const sale = await tx.sale.findFirst({
-      where: { id: saleId, shopId },
-      include: { items: true },
-    });
+  // Merge duplicate saleItemIds in case the client submits the same line twice
+  const mergedReturns = new Map();
+  for (const item of payload.items) {
+    mergedReturns.set(item.saleItemId, (mergedReturns.get(item.saleItemId) || 0) + item.quantity);
+  }
+  const requestedReturns = Array.from(mergedReturns.entries()).map(([saleItemId, quantity]) => ({
+    saleItemId,
+    quantity,
+  }));
 
-    if (!sale) {
-      throw new AppError('Sale record not found.', 404);
-    }
+  const updated = await runWithRetry(() =>
+    prisma.$transaction(async (tx) => {
+      // Serialize concurrent cancel/return requests on the same receipt
+      await lockSaleById(tx, shopId, saleId);
 
-    if (sale.status === 'CANCELLED' || sale.status === 'RETURNED') {
-      throw new AppError('This sale is already cancelled or fully returned.', 400);
-    }
-
-    const itemMap = new Map(sale.items.map((it) => [it.id, it]));
-    const returnedDetails = [];
-    let refundAmount = 0;
-
-    for (const reqReturn of payload.items) {
-      const saleItem = itemMap.get(reqReturn.saleItemId);
-      if (!saleItem) {
-        throw new AppError('Sale item not found in this receipt.', 404);
-      }
-
-      const returnable = saleItem.quantity - saleItem.returnedQuantity;
-      if (reqReturn.quantity > returnable) {
-        throw new AppError(
-          `Cannot return ${reqReturn.quantity} copies of "${saleItem.bookTitleSnapshot}". Only ${returnable} copy/copies eligible for return.`,
-          400
-        );
-      }
-
-      const lineRefund = Number((Number(saleItem.unitPrice) * reqReturn.quantity).toFixed(2));
-      refundAmount = Number((refundAmount + lineRefund).toFixed(2));
-
-      await tx.saleItem.update({
-        where: { id: saleItem.id },
-        data: { returnedQuantity: saleItem.returnedQuantity + reqReturn.quantity },
+      const sale = await tx.sale.findFirst({
+        where: { id: saleId, shopId },
+        include: {
+          items: true,
+          adjustments: { select: { refundAmount: true } },
+        },
       });
 
-      const variant = await tx.bookVariant.findFirst({
-        where: { id: saleItem.variantId, shopId },
-      });
+      if (!sale) {
+        throw new AppError('Sale record not found.', 404);
+      }
 
-      if (variant) {
-        const previousQuantity = variant.stockQuantity;
-        const newQuantity = previousQuantity + reqReturn.quantity;
+      if (sale.status === 'CANCELLED' || sale.status === 'RETURNED') {
+        throw new AppError('This sale is already cancelled or fully returned.', 400);
+      }
 
-        await tx.bookVariant.update({
-          where: { id: variant.id },
-          data: { stockQuantity: newQuantity },
+      const itemMap = new Map(sale.items.map((it) => [it.id, it]));
+      const validatedReturns = [];
+      let refundAmount = 0;
+
+      for (const reqReturn of requestedReturns) {
+        const saleItem = itemMap.get(reqReturn.saleItemId);
+        if (!saleItem) {
+          throw new AppError('Sale item not found in this receipt.', 404);
+        }
+
+        const returnable = saleItem.quantity - saleItem.returnedQuantity;
+        if (reqReturn.quantity > returnable) {
+          throw new AppError(
+            `Cannot return ${reqReturn.quantity} copies of "${saleItem.bookTitleSnapshot}". Only ${returnable} copy/copies eligible for return.`,
+            400
+          );
+        }
+
+        const lineRefund = Number((Number(saleItem.unitPrice) * reqReturn.quantity).toFixed(2));
+        refundAmount = Number((refundAmount + lineRefund).toFixed(2));
+        validatedReturns.push({ saleItem, quantity: reqReturn.quantity, lineRefund });
+      }
+
+      // Lock all affected variant rows in deterministic ascending ID order
+      const variantIds = validatedReturns.map((r) => r.saleItem.variantId);
+      await lockVariantsByIds(tx, shopId, variantIds);
+
+      const lockedVariants = variantIds.length
+        ? await tx.bookVariant.findMany({
+            where: { id: { in: variantIds }, shopId },
+          })
+        : [];
+      const variantMap = new Map(lockedVariants.map((v) => [v.id, v]));
+
+      const returnedDetails = [];
+
+      for (const entry of validatedReturns) {
+        const { saleItem, quantity, lineRefund } = entry;
+
+        await tx.saleItem.update({
+          where: { id: saleItem.id },
+          data: { returnedQuantity: { increment: quantity } },
         });
 
-        await tx.stockMovement.create({
-          data: {
-            shopId,
-            variantId: variant.id,
-            performedByUserId: userId,
-            movementType: 'RETURN',
-            quantity: reqReturn.quantity,
-            previousQuantity,
-            newQuantity,
-            referenceId: sale.id,
-            notes: `Return on ${sale.receiptNumber}${payload.reason ? `: ${payload.reason}` : ''}`,
-          },
+        const variant = variantMap.get(saleItem.variantId);
+        if (variant) {
+          const previousQuantity = variant.stockQuantity;
+          const newQuantity = previousQuantity + quantity;
+          variant.stockQuantity = newQuantity;
+
+          await tx.bookVariant.update({
+            where: { id: variant.id },
+            data: { stockQuantity: { increment: quantity } },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              shopId,
+              variantId: variant.id,
+              performedByUserId: userId,
+              movementType: 'RETURN',
+              quantity,
+              previousQuantity,
+              newQuantity,
+              referenceId: sale.id,
+              notes: `Return on ${sale.receiptNumber}${payload.reason ? `: ${payload.reason}` : ''}`,
+            },
+          });
+        }
+
+        returnedDetails.push({
+          saleItemId: saleItem.id,
+          bookTitle: saleItem.bookTitleSnapshot,
+          language: saleItem.languageSnapshot,
+          quantityReturned: quantity,
+          refundAmount: lineRefund,
         });
       }
 
-      returnedDetails.push({
-        saleItemId: saleItem.id,
-        bookTitle: saleItem.bookTitleSnapshot,
-        language: saleItem.languageSnapshot,
-        quantityReturned: reqReturn.quantity,
-        refundAmount: lineRefund,
+      // Cap refund at remaining net amount if discount was applied
+      const priorRefunds = (sale.adjustments || []).reduce(
+        (s, a) => s + Number(a.refundAmount),
+        0
+      );
+      const maxRefundable = Math.max(0, Number((Number(sale.totalAmount) - priorRefunds).toFixed(2)));
+      const finalRefund = Number(Math.min(refundAmount, maxRefundable).toFixed(2));
+
+      await tx.saleAdjustment.create({
+        data: {
+          shopId,
+          saleId: sale.id,
+          performedByUserId: userId,
+          adjustmentType: 'RETURN',
+          reason: payload.reason?.trim() || 'Book return processed',
+          refundAmount: finalRefund,
+          itemsJson: returnedDetails,
+        },
       });
-    }
 
-    // Cap refund at remaining net amount if discount was applied
-    const existingAdjustments = await tx.saleAdjustment.findMany({
-      where: { saleId: sale.id },
-      select: { refundAmount: true },
-    });
-    const priorRefunds = existingAdjustments.reduce((s, a) => s + Number(a.refundAmount), 0);
-    const maxRefundable = Math.max(0, Number(sale.totalAmount) - priorRefunds);
-    const finalRefund = Math.min(refundAmount, maxRefundable);
+      const refreshedItems = await tx.saleItem.findMany({
+        where: { saleId: sale.id },
+      });
 
-    await tx.saleAdjustment.create({
-      data: {
-        shopId,
-        saleId: sale.id,
-        performedByUserId: userId,
-        adjustmentType: 'RETURN',
-        reason: payload.reason?.trim() || 'Book return processed',
-        refundAmount: finalRefund,
-        itemsJson: returnedDetails,
-      },
-    });
+      const allReturned = refreshedItems.every((it) => it.returnedQuantity >= it.quantity);
 
-    const refreshedItems = await tx.saleItem.findMany({
-      where: { saleId: sale.id },
-    });
-
-    const allReturned = refreshedItems.every((it) => it.returnedQuantity >= it.quantity);
-
-    return tx.sale.update({
-      where: { id: sale.id },
-      data: {
-        status: allReturned ? 'RETURNED' : 'PARTIALLY_RETURNED',
-      },
-      include: {
-        items: true,
-        adjustments: { orderBy: { createdAt: 'desc' } },
-        shop: true,
-        soldBy: { select: { id: true, name: true } },
-      },
-    });
-  });
+      return tx.sale.update({
+        where: { id: sale.id },
+        data: {
+          status: allReturned ? 'RETURNED' : 'PARTIALLY_RETURNED',
+        },
+        include: {
+          items: true,
+          adjustments: { orderBy: { createdAt: 'desc' } },
+          shop: true,
+          soldBy: { select: { id: true, name: true } },
+        },
+      });
+    }, TX_OPTIONS)
+  );
 
   return serializeSale(updated);
 }

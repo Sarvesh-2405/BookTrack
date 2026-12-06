@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { salesApi } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -9,6 +9,7 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
   const [quantities, setQuantities] = useState({});
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!open || !sale) return;
@@ -28,6 +29,7 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const selected = returnableItems
       .map((it) => ({
         saleItemId: it.id,
@@ -40,6 +42,7 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const updated = await salesApi.returnItems(sale.id, {
@@ -47,11 +50,14 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
         items: selected,
       });
       showToast('Return processed and stock restored.');
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       onCompleted(updated);
       onClose();
     } catch (err) {
+      window.dispatchEvent(new CustomEvent('booktrack:sync-needed'));
       showToast(err.message || 'Failed to process return.', 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
