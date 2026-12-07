@@ -3,10 +3,14 @@ export const LANGUAGE_OPTIONS = [
   'Hindi',
   'Marathi',
   'Gujarati',
-  'Sanskrit',
+  'Odia',
   'Tamil',
   'Telugu',
   'Bengali',
+  'Kannada',
+  'Sanskrit',
+  'Malayalam',
+  'Punjabi',
   'Other',
 ];
 

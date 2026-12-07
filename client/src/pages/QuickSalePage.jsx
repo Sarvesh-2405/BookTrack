@@ -1,36 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { ShoppingBag, BookOpen, Mic, Zap } from 'lucide-react';
+import { ShoppingBag, BookOpen, Mic } from 'lucide-react';
 import { LayoutGroup, motion } from 'framer-motion';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
-import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode, Navigation } from 'swiper/modules';
-import 'swiper/css';
-import 'swiper/css/navigation';
 import { booksApi, categoriesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { useLiveSync } from '../hooks/useLiveSync';
-import { formatCurrency } from '../utils/formatters';
 import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
 import SaleCart from '../components/SaleCart';
 import ReceiptModal from '../components/ReceiptModal';
 import ResponsiveDrawer from '../components/ResponsiveDrawer';
 import AnimatedNumber from '../components/AnimatedNumber';
-import AddToSaleButton from '../components/AddToSaleButton';
 import EmptyState from '../components/EmptyState';
 import { CardGridSkeleton } from '../components/LoadingSkeleton';
 
 export default function QuickSalePage() {
   const { shop } = useAuth();
-  const { totals, addItem, updateQuantity, getItemQuantity, syncCartWithBooks } = useCart();
+  const { totals, syncCartWithBooks } = useCart();
   const { showToast } = useToast();
   const { openVoiceModal } = useOutletContext() || {};
 
   const [books, setBooks] = useState([]);
-  const [quickTapBooks, setQuickTapBooks] = useState([]);
   const [categories, setCategories] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
@@ -74,9 +67,6 @@ export default function QuickSalePage() {
         const items = data.items || [];
         setBooks(items);
         syncCartWithBooks(items);
-        if (!debouncedSearch && !categoryId) {
-          setQuickTapBooks(items.slice(0, 8));
-        }
         hasLoadedRef.current = true;
       } catch (err) {
         if (!silent) {
@@ -174,57 +164,6 @@ export default function QuickSalePage() {
             })}
           </div>
         </LayoutGroup>
-
-        {/* Swiper Touch Carousel for Quick-Tap Books */}
-        {!initialLoading && !debouncedSearch && !categoryId && quickTapBooks.length > 1 && (
-          <div className="bg-cream-50 border border-cream-200 rounded-2xl p-3">
-            <div className="flex items-center gap-1.5 mb-2">
-              <Zap className="w-3.5 h-3.5 text-saffron-500" />
-              <span className="text-xs font-bold text-forest-900">Quick-Tap Shelf</span>
-              <span className="text-[11px] text-charcoal-light">· Swipe for instant billing</span>
-            </div>
-            <Swiper
-              modules={[FreeMode, Navigation]}
-              freeMode
-              grabCursor
-              spaceBetween={10}
-              slidesPerView={1.45}
-              breakpoints={{
-                480: { slidesPerView: 2.2, spaceBetween: 10 },
-                768: { slidesPerView: 3.1, spaceBetween: 12 },
-                1280: { slidesPerView: 3.5, spaceBetween: 12 },
-              }}
-            >
-              {quickTapBooks.map((book) => {
-                const variant =
-                  book.variants?.find((v) => v.stockQuantity > 0) || book.variants?.[0];
-                if (!variant) return null;
-                return (
-                  <SwiperSlide key={book.id}>
-                    <div className="bg-white border border-surface-border rounded-xl p-2.5 shadow-sm flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-charcoal truncate">{book.title}</p>
-                        <p className="text-[11px] text-charcoal-muted truncate">
-                          {variant.language} ·{' '}
-                          <span className="font-bold text-forest-800">
-                            {formatCurrency(variant.sellingPrice, shop?.currency)}
-                          </span>
-                        </p>
-                      </div>
-                      <AddToSaleButton
-                        stockQuantity={variant.stockQuantity}
-                        cartQuantity={getItemQuantity(variant.id)}
-                        compact
-                        onAdd={() => addItem(book, variant, 1)}
-                        onUpdateQty={(qty) => updateQuantity(variant.id, qty)}
-                      />
-                    </div>
-                  </SwiperSlide>
-                );
-              })}
-            </Swiper>
-          </div>
-        )}
 
         {initialLoading ? (
           <CardGridSkeleton count={6} />
