@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const sharp = require('sharp');
 const ExcelJS = require('exceljs');
 const app = require('../src/app');
 const prisma = require('../src/config/prisma');
@@ -161,12 +164,14 @@ test('6-9. Complete a sale, prevent overselling, verify stock reduction and sale
     body: {
       items: [{ variantId: hindiVariantId, quantity: 3 }],
       paymentMethod: 'UPI',
+      donation: 50,
       soldByName: 'Volunteer Ramesh',
       customerName: 'Test Buyer',
     },
   });
   assert.equal(saleRes.status, 201);
-  assert.equal(saleRes.data.data.totalAmount, 450);
+  assert.equal(saleRes.data.data.donation, 50);
+  assert.equal(saleRes.data.data.totalAmount, 500);
   assert.equal(saleRes.data.data.soldByName, 'Volunteer Ramesh');
   saleIdA = saleRes.data.data.id;
 
@@ -203,8 +208,10 @@ test('10. Export sales to Excel (.xlsx)', async () => {
   await wb.xlsx.load(excel.buffer);
   const ws = wb.getWorksheet('Sales Report');
   assert.ok(ws);
-  assert.equal(ws.getRow(2).getCell(10).value, 'Sold By');
-  assert.equal(ws.getRow(3).getCell(10).value, 'Volunteer Ramesh');
+  assert.equal(ws.getRow(2).getCell(9).value, 'Donation');
+  assert.equal(ws.getRow(3).getCell(9).value, 50);
+  assert.equal(ws.getRow(2).getCell(11).value, 'Sold By');
+  assert.equal(ws.getRow(3).getCell(11).value, 'Volunteer Ramesh');
 });
 
 test('11. Register Seller B and enforce strict multi-tenant data isolation', async () => {
@@ -376,4 +383,54 @@ test('16. Book coverImageUrl accepts https URLs and rejects unsafe schemes', asy
   const okRes = await request('/api/books', { method: 'POST', token: tokenA, body: okForm });
   assert.equal(okRes.status, 201);
   assert.equal(okRes.data.data.coverImage, 'https://example.com/book-cover.webp');
+});
+
+test('17. Uploaded book images convert to WebP, persist in Postgres, and survive local disk wipe', async () => {
+  const pngBuffer = await sharp({
+    create: {
+      width: 12,
+      height: 16,
+      channels: 3,
+      background: { r: 29, g: 64, b: 47 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  const uploadForm = new FormData();
+  uploadForm.append('title', 'Permanent WebP Cover Book');
+  uploadForm.append(
+    'variants',
+    JSON.stringify([{ language: 'Hindi', sellingPrice: 200, stockQuantity: 5 }])
+  );
+  uploadForm.append('coverImage', new Blob([pngBuffer], { type: 'image/png' }), 'test-cover.png');
+
+  const createRes = await request('/api/books', {
+    method: 'POST',
+    token: tokenA,
+    body: uploadForm,
+  });
+  assert.equal(createRes.status, 201);
+  const coverPath = createRes.data.data.coverImage;
+  assert.ok(coverPath && coverPath.startsWith('/uploads/') && coverPath.endsWith('.webp'));
+
+  // Simulate Render Free container restart wiping server/uploads/ local files
+  const filename = path.basename(coverPath);
+  const diskPath = path.resolve(__dirname, '../uploads', filename);
+  if (fs.existsSync(diskPath)) {
+    fs.unlinkSync(diskPath);
+  }
+  assert.equal(fs.existsSync(diskPath), false);
+
+  const imgFetch = await fetch(`${baseUrl}${coverPath}`);
+  assert.equal(imgFetch.status, 200);
+  assert.equal(imgFetch.headers.get('content-type'), 'image/webp');
+  const imgBuf = Buffer.from(await imgFetch.arrayBuffer());
+  assert.equal(imgBuf.slice(0, 4).toString(), 'RIFF');
+
+  // Clean up test image from DB and disk
+  if (fs.existsSync(diskPath)) {
+    fs.unlinkSync(diskPath);
+  }
+  await prisma.storedImage.deleteMany({ where: { filename } });
 });

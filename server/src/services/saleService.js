@@ -51,6 +51,7 @@ function serializeSale(sale) {
     customerPhone: sale.customerPhone,
     subtotal: Number(sale.subtotal),
     discount: Number(sale.discount),
+    donation: Number(sale.donation || 0),
     totalAmount: Number(sale.totalAmount),
     paymentMethod: sale.paymentMethod,
     status: sale.status,
@@ -172,6 +173,7 @@ async function createSale(shopId, userId, payload) {
           }
 
           const discount = Number((payload.discount || 0).toFixed(2));
+          const donation = Number((payload.donation || 0).toFixed(2));
           if (
             payload.expectedSubtotal !== undefined &&
             Math.abs(subtotal - Number(payload.expectedSubtotal)) > 0.01
@@ -187,7 +189,7 @@ async function createSale(shopId, userId, payload) {
             throw new AppError('Discount cannot exceed the sale subtotal.', 400);
           }
 
-          const totalAmount = Number((subtotal - discount).toFixed(2));
+          const totalAmount = Number((subtotal - discount + donation).toFixed(2));
           const receiptNumber = generateReceiptNumber();
           const soldByName = payload.soldByName?.trim() || null;
 
@@ -201,6 +203,7 @@ async function createSale(shopId, userId, payload) {
               customerPhone: payload.customerPhone?.trim() || null,
               subtotal,
               discount,
+              donation,
               totalAmount,
               paymentMethod: payload.paymentMethod,
               status: 'COMPLETED',

@@ -467,7 +467,12 @@ async function updateBook(shopId, userId, bookId, payload, newCoverImagePath) {
     }, TX_OPTIONS)
   );
 
-  if (newCoverImagePath && previousCoverImage && previousCoverImage !== newCoverImagePath) {
+  const shouldRemovePrevious =
+    previousCoverImage &&
+    ((newCoverImagePath && previousCoverImage !== newCoverImagePath) ||
+      payload.removeCover === 'true' ||
+      payload.removeCover === true);
+  if (shouldRemovePrevious) {
     removeUploadedFile(previousCoverImage);
   }
 

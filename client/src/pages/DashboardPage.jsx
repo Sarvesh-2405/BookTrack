@@ -18,11 +18,11 @@ import { dashboardApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLiveSync } from '../hooks/useLiveSync';
-import { formatCurrency, formatDateTime, getBookCoverUrl } from '../utils/formatters';
+import { formatCurrency, formatDateTime } from '../utils/formatters';
 import SummaryCard from '../components/SummaryCard';
 import DashboardChart from '../components/DashboardChart';
 import { DashboardSkeleton } from '../components/LoadingSkeleton';
-import BookCoverPlaceholder from '../components/BookCoverPlaceholder';
+import BookCoverImage from '../components/BookCoverImage';
 import QuickStockModal from '../components/QuickStockModal';
 
 export default function DashboardPage() {
@@ -380,20 +380,10 @@ export default function DashboardPage() {
 
           {summary?.topSellingBooks?.length ? (
             <div className="space-y-3">
-              {summary.topSellingBooks.map((item) => {
-                const coverUrl = getBookCoverUrl(item.coverImage);
-                return (
+              {summary.topSellingBooks.map((item) => (
                   <div key={item.bookId} className="flex items-center gap-3">
                     <div className="w-10 h-14 rounded-lg overflow-hidden bg-cream-50 border border-cream-200 shrink-0">
-                      {coverUrl ? (
-                        <img
-                          src={coverUrl}
-                          alt={item.title}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <BookCoverPlaceholder title={item.title} />
-                      )}
+                      <BookCoverImage coverImage={item.coverImage} title={item.title} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-charcoal truncate">{item.title}</p>
@@ -405,8 +395,7 @@ export default function DashboardPage() {
                       {formatCurrency(item.revenue, currency)}
                     </span>
                   </div>
-                );
-              })}
+              ))}
             </div>
           ) : (
             <p className="text-xs text-charcoal-muted py-8 text-center">

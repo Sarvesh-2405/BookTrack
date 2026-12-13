@@ -46,6 +46,7 @@ async function getSalesReport(shopId, query) {
   });
 
   let totalRevenue = 0;
+  let totalDonation = 0;
   let totalBooksSold = 0;
   const paymentBreakdown = { CASH: 0, UPI: 0, CARD: 0, OTHER: 0 };
   const languageMap = new Map();
@@ -55,17 +56,22 @@ async function getSalesReport(shopId, query) {
   for (const sale of sales) {
     const refunded = sale.adjustments.reduce((s, a) => s + Number(a.refundAmount), 0);
     const netSaleAmount = Math.max(0, Number(sale.totalAmount) - refunded);
+    const saleDonation = Number(sale.donation || 0);
     totalRevenue += netSaleAmount;
+    totalDonation += saleDonation;
 
     paymentBreakdown[sale.paymentMethod] =
       (paymentBreakdown[sale.paymentMethod] || 0) + netSaleAmount;
 
+    let attachedDonation = false;
     for (const item of sale.items) {
       const netQty = Math.max(0, item.quantity - item.returnedQuantity);
       if (netQty === 0) continue;
 
       totalBooksSold += netQty;
       const lineAmount = Number(item.unitPrice) * netQty;
+      const rowDonation = !attachedDonation ? saleDonation : 0;
+      attachedDonation = true;
 
       // Language breakdown
       const langEntry = languageMap.get(item.languageSnapshot) || {
@@ -97,6 +103,7 @@ async function getSalesReport(shopId, query) {
         quantity: netQty,
         unitPrice: Number(item.unitPrice),
         totalAmount: Number(lineAmount.toFixed(2)),
+        donation: Number(rowDonation.toFixed(2)),
         paymentMethod: sale.paymentMethod,
         soldByName: sale.soldByName || sale.soldBy?.name || '-',
         customerName: sale.customerName || 'Walk-in',
@@ -108,6 +115,7 @@ async function getSalesReport(shopId, query) {
     range: { start, end },
     summary: {
       totalRevenue: Number(totalRevenue.toFixed(2)),
+      totalDonation: Number(totalDonation.toFixed(2)),
       totalSalesCount: sales.length,
       totalBooksSold,
       averageOrderValue: sales.length ? Number((totalRevenue / sales.length).toFixed(2)) : 0,
@@ -131,6 +139,7 @@ async function getSalesReport(shopId, query) {
       customerName: s.customerName || 'Walk-in',
       paymentMethod: s.paymentMethod,
       itemCount: s.items.reduce((sum, i) => sum + Math.max(0, i.quantity - i.returnedQuantity), 0),
+      donation: Number(s.donation || 0),
       totalAmount: Number(s.totalAmount),
       status: s.status,
     })),
@@ -215,6 +224,82 @@ function styleHeaderRow(row) {
   });
 }
 
+function buildSalesExcelSheet(workbook, sheetName, title, report, currencyFormat, totalSummaryLabel) {
+  const sheet = workbook.addWorksheet(sheetName);
+
+  sheet.mergeCells('A1:K1');
+  const titleCell = sheet.getCell('A1');
+  titleCell.value = title;
+  titleCell.font = { bold: true, size: 13, color: { argb: 'FF1D402F' } };
+  sheet.getRow(1).height = 26;
+
+  const headerRow = sheet.addRow([
+    'Sale ID',
+    'Date',
+    'Time',
+    'Book Title',
+    'Language',
+    'Quantity',
+    'Unit Price',
+    'Total Amount',
+    'Donation',
+    'Payment Method',
+    'Sold By',
+  ]);
+  styleHeaderRow(headerRow);
+
+  for (const row of report.salesItems) {
+    const dt = new Date(row.createdAt);
+    const r = sheet.addRow([
+      row.receiptNumber,
+      dt.toLocaleDateString('en-IN'),
+      dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      row.bookTitle,
+      row.language,
+      row.quantity,
+      row.unitPrice,
+      row.totalAmount,
+      row.donation || 0,
+      row.paymentMethod,
+      row.soldByName || '-',
+    ]);
+    r.getCell(7).numFmt = currencyFormat;
+    r.getCell(8).numFmt = currencyFormat;
+    r.getCell(9).numFmt = currencyFormat;
+  }
+
+  const totalRow = sheet.addRow([
+    'TOTAL',
+    '',
+    '',
+    totalSummaryLabel,
+    '',
+    report.summary.totalBooksSold,
+    '',
+    report.summary.totalRevenue,
+    report.summary.totalDonation || 0,
+    '',
+    '',
+  ]);
+  totalRow.font = { bold: true };
+  totalRow.getCell(8).numFmt = currencyFormat;
+  totalRow.getCell(9).numFmt = currencyFormat;
+
+  sheet.columns = [
+    { width: 20 },
+    { width: 14 },
+    { width: 12 },
+    { width: 30 },
+    { width: 14 },
+    { width: 12 },
+    { width: 14 },
+    { width: 16 },
+    { width: 14 },
+    { width: 16 },
+    { width: 22 },
+  ];
+}
+
 async function generateExcelWorkbook(shop, query) {
   const { type = 'sales', period = 'monthly', startDate, endDate, paymentMethod = '' } = query;
   const workbook = new ExcelJS.Workbook();
@@ -291,73 +376,14 @@ async function generateExcelWorkbook(shop, query) {
   const report = await getSalesReport(shop.id, { period, startDate, endDate, paymentMethod });
 
   if (type === 'sales_items') {
-    const sheet = workbook.addWorksheet('Detailed Sales Items');
-
-    sheet.mergeCells('A1:J1');
-    const titleCell = sheet.getCell('A1');
-    titleCell.value = `${shop.shopName} — Detailed Sales Items Report`;
-    titleCell.font = { bold: true, size: 13, color: { argb: 'FF1D402F' } };
-    sheet.getRow(1).height = 26;
-
-    const headerRow = sheet.addRow([
-      'Sale ID',
-      'Date',
-      'Time',
-      'Book Title',
-      'Language',
-      'Quantity',
-      'Unit Price',
-      'Total Amount',
-      'Payment Method',
-      'Sold By',
-    ]);
-    styleHeaderRow(headerRow);
-
-    for (const row of report.salesItems) {
-      const dt = new Date(row.createdAt);
-      const r = sheet.addRow([
-        row.receiptNumber,
-        dt.toLocaleDateString('en-IN'),
-        dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-        row.bookTitle,
-        row.language,
-        row.quantity,
-        row.unitPrice,
-        row.totalAmount,
-        row.paymentMethod,
-        row.soldByName || '-',
-      ]);
-      r.getCell(7).numFmt = currencyFormat;
-      r.getCell(8).numFmt = currencyFormat;
-    }
-
-    const totalRow = sheet.addRow([
-      'TOTAL',
-      '',
-      '',
-      '',
-      '',
-      report.summary.totalBooksSold,
-      '',
-      report.summary.totalRevenue,
-      '',
-      '',
-    ]);
-    totalRow.font = { bold: true };
-    totalRow.getCell(8).numFmt = currencyFormat;
-
-    sheet.columns = [
-      { width: 20 },
-      { width: 14 },
-      { width: 12 },
-      { width: 30 },
-      { width: 14 },
-      { width: 12 },
-      { width: 14 },
-      { width: 16 },
-      { width: 16 },
-      { width: 22 },
-    ];
+    buildSalesExcelSheet(
+      workbook,
+      'Detailed Sales Items',
+      `${shop.shopName} — Detailed Sales Items Report`,
+      report,
+      currencyFormat,
+      ''
+    );
 
     return {
       workbook,
@@ -365,73 +391,15 @@ async function generateExcelWorkbook(shop, query) {
     };
   }
 
-  // Default: 'sales' report (includes Sales Summary + Line Items in same sheet or two sheets!)
-  const sheet = workbook.addWorksheet('Sales Report');
-  sheet.mergeCells('A1:J1');
-  const titleCell = sheet.getCell('A1');
-  titleCell.value = `${shop.shopName} — Sales Report`;
-  titleCell.font = { bold: true, size: 13, color: { argb: 'FF1D402F' } };
-  sheet.getRow(1).height = 26;
-
-  const headerRow = sheet.addRow([
-    'Sale ID',
-    'Date',
-    'Time',
-    'Book Title',
-    'Language',
-    'Quantity',
-    'Unit Price',
-    'Total Amount',
-    'Payment Method',
-    'Sold By',
-  ]);
-  styleHeaderRow(headerRow);
-
-  for (const row of report.salesItems) {
-    const dt = new Date(row.createdAt);
-    const r = sheet.addRow([
-      row.receiptNumber,
-      dt.toLocaleDateString('en-IN'),
-      dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-      row.bookTitle,
-      row.language,
-      row.quantity,
-      row.unitPrice,
-      row.totalAmount,
-      row.paymentMethod,
-      row.soldByName || '-',
-    ]);
-    r.getCell(7).numFmt = currencyFormat;
-    r.getCell(8).numFmt = currencyFormat;
-  }
-
-  const totalRow = sheet.addRow([
-    'TOTAL',
-    '',
-    '',
-    `${report.summary.totalSalesCount} sales`,
-    '',
-    report.summary.totalBooksSold,
-    '',
-    report.summary.totalRevenue,
-    '',
-    '',
-  ]);
-  totalRow.font = { bold: true };
-  totalRow.getCell(8).numFmt = currencyFormat;
-
-  sheet.columns = [
-    { width: 20 },
-    { width: 14 },
-    { width: 12 },
-    { width: 30 },
-    { width: 14 },
-    { width: 12 },
-    { width: 14 },
-    { width: 16 },
-    { width: 16 },
-    { width: 22 },
-  ];
+  // Default: 'sales' report
+  buildSalesExcelSheet(
+    workbook,
+    'Sales Report',
+    `${shop.shopName} — Sales Report`,
+    report,
+    currencyFormat,
+    `${report.summary.totalSalesCount} sales`
+  );
 
   return {
     workbook,

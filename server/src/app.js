@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const env = require('./config/env');
 const errorHandler = require('./middleware/errorHandler');
+const { serveStoredImage } = require('./middleware/upload');
 
 const authRoutes = require('./routes/authRoutes');
 const bookRoutes = require('./routes/bookRoutes');
@@ -41,6 +42,7 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+app.get('/uploads/:filename', serveStoredImage);
 
 app.get('/api/health', (req, res) => {
   res.json({ success: true, status: 'ok', service: 'BookTrack API' });

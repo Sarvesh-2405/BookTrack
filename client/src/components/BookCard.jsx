@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Pencil, PackagePlus, MoreVertical } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { formatCurrency, getBookCoverUrl } from '../utils/formatters';
+import { formatCurrency } from '../utils/formatters';
 import LanguageSelector from './LanguageSelector';
 import StockStatusBadge from './StockStatusBadge';
 import AddToSaleButton from './AddToSaleButton';
-import BookCoverPlaceholder from './BookCoverPlaceholder';
+import BookCoverImage from './BookCoverImage';
 import AnimatedNumber from './AnimatedNumber';
 
 export default function BookCard({
@@ -64,23 +64,17 @@ export default function BookCard({
   if (!activeVariant) return null;
 
   const cartQty = getItemQuantity(activeVariant.id);
-  const coverUrl = getBookCoverUrl(book.coverImage);
   const hasActions = Boolean(onQuickStock || onEdit);
 
   return (
     <div className="group bg-white border border-surface-border rounded-2xl p-2 sm:p-2.5 shadow-card hover:shadow-card-hover transition flex flex-col justify-between">
       <div>
         <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-cream-50 mb-2 border border-cream-200/70">
-          {coverUrl ? (
-            <img
-              src={coverUrl}
-              alt={book.title}
-              className="w-full h-full object-contain bg-cream-50 group-hover:scale-[1.03] transition duration-300"
-              loading="lazy"
-            />
-          ) : (
-            <BookCoverPlaceholder title={book.title} />
-          )}
+          <BookCoverImage
+            coverImage={book.coverImage}
+            title={book.title}
+            className="w-full h-full object-contain bg-cream-50 group-hover:scale-[1.03] transition duration-300"
+          />
 
           {book.category?.name && (
             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-white/95 backdrop-blur-sm text-[10px] font-semibold text-forest-900 shadow-sm max-w-[65%] truncate">

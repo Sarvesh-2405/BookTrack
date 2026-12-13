@@ -175,6 +175,7 @@ model Sale {
   customerPhone String?          @map("customer_phone")
   subtotal      Decimal          @db.Decimal(12, 2)
   discount      Decimal          @default(0) @db.Decimal(12, 2)
+  donation      Decimal          @default(0) @db.Decimal(12, 2)
   totalAmount   Decimal          @map("total_amount") @db.Decimal(12, 2)
   paymentMethod PaymentMethod    @default(CASH) @map("payment_method")
   status        SaleStatus       @default(COMPLETED)
@@ -259,4 +260,14 @@ model StockMovement {
   @@index([shopId, variantId, createdAt])
   @@index([shopId, createdAt])
   @@map("stock_movements")
+}
+
+model StoredImage {
+  id        String   @id @default(uuid())
+  filename  String   @unique
+  mimeType  String   @default("image/webp") @map("mime_type")
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("stored_images")
 }

@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { useLiveSync } from '../hooks/useLiveSync';
-import { formatCurrency, getBookCoverUrl, LANGUAGE_OPTIONS } from '../utils/formatters';
+import { formatCurrency, LANGUAGE_OPTIONS } from '../utils/formatters';
 import SearchBar from '../components/SearchBar';
 import BookCard from '../components/BookCard';
 import BookFormModal from '../components/BookFormModal';
@@ -31,7 +31,7 @@ import EmptyState from '../components/EmptyState';
 import { CardGridSkeleton } from '../components/LoadingSkeleton';
 import StockStatusBadge from '../components/StockStatusBadge';
 import AddToSaleButton from '../components/AddToSaleButton';
-import BookCoverPlaceholder from '../components/BookCoverPlaceholder';
+import BookCoverImage from '../components/BookCoverImage';
 
 export default function BooksPage() {
   const { shop } = useAuth();
@@ -378,20 +378,14 @@ export default function BooksPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {books.map((book) => {
-            const coverUrl = getBookCoverUrl(book.coverImage);
-            return (
+          {books.map((book) => (
               <div
                 key={book.id}
                 className="bg-white border border-surface-border rounded-2xl p-3.5 shadow-card flex flex-col sm:flex-row gap-3.5"
               >
                 <div className="flex items-start gap-3 sm:w-64 shrink-0">
                   <div className="w-16 h-22 aspect-[3/4] rounded-xl overflow-hidden bg-cream-50 border border-cream-200 shrink-0">
-                    {coverUrl ? (
-                      <img src={coverUrl} alt={book.title} className="w-full h-full object-cover" />
-                    ) : (
-                      <BookCoverPlaceholder title={book.title} />
-                    )}
+                    <BookCoverImage coverImage={book.coverImage} title={book.title} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-bold text-sm text-charcoal leading-snug">{book.title}</h3>
@@ -457,8 +451,7 @@ export default function BooksPage() {
                   ))}
                 </div>
               </div>
-            );
-          })}
+          ))}
         </div>
       )}
 

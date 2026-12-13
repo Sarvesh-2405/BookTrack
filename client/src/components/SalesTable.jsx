@@ -49,6 +49,14 @@ export default function SalesTable({ sales, currency = 'INR', onSelectSale }) {
                       <span className="font-semibold text-forest-800">{sale.soldByName}</span>
                     </>
                   )}
+                  {Number(sale.donation) > 0 && (
+                    <>
+                      <span className="mx-1.5">·</span>
+                      <span className="font-semibold text-saffron-700">
+                        +{formatCurrency(sale.donation, currency)} donation
+                      </span>
+                    </>
+                  )}
                   {sale.customerName && (
                     <>
                       <span className="mx-1.5">·</span>
@@ -135,7 +143,12 @@ export default function SalesTable({ sales, currency = 'INR', onSelectSale }) {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right font-bold text-charcoal whitespace-nowrap">
-                      {formatCurrency(sale.totalAmount, currency)}
+                      <div>{formatCurrency(sale.totalAmount, currency)}</div>
+                      {Number(sale.donation) > 0 && (
+                        <div className="text-[11px] font-semibold text-saffron-700">
+                          +{formatCurrency(sale.donation, currency)} donation
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

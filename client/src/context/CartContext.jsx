@@ -14,6 +14,7 @@ export function CartProvider({ children }) {
   const { showToast } = useToast();
   const [items, setItems] = useState([]);
   const [discount, setDiscountState] = useState(0);
+  const [donation, setDonationState] = useState(0);
   const [customerName, setCustomerNameState] = useState('');
   const [customerPhone, setCustomerPhoneState] = useState('');
   const [paymentMethod, setPaymentMethodState] = useState('CASH');
@@ -37,6 +38,10 @@ export function CartProvider({ children }) {
   const setDiscount = (val) => {
     rotateCheckoutKey();
     setDiscountState(val);
+  };
+  const setDonation = (val) => {
+    rotateCheckoutKey();
+    setDonationState(val);
   };
   const setCustomerName = (val) => {
     rotateCheckoutKey();
@@ -154,6 +159,7 @@ export function CartProvider({ children }) {
   const clearCart = () => {
     setItems([]);
     setDiscountState(0);
+    setDonationState(0);
     setCustomerNameState('');
     setCustomerPhoneState('');
     setPaymentMethodState('CASH');
@@ -241,14 +247,16 @@ export function CartProvider({ children }) {
     const totalItems = items.reduce((sum, it) => sum + it.quantity, 0);
     const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
     const cleanDiscount = Math.min(Math.max(0, Number(discount) || 0), subtotal);
-    const finalAmount = Math.max(0, subtotal - cleanDiscount);
+    const cleanDonation = Math.max(0, Number(donation) || 0);
+    const finalAmount = Math.max(0, subtotal - cleanDiscount + cleanDonation);
     return {
       totalItems,
       subtotal: Number(subtotal.toFixed(2)),
       discount: Number(cleanDiscount.toFixed(2)),
+      donation: Number(cleanDonation.toFixed(2)),
       finalAmount: Number(finalAmount.toFixed(2)),
     };
-  }, [items, discount]);
+  }, [items, discount, donation]);
 
   const getItemQuantity = (variantId) => {
     const found = items.find((i) => i.variantId === variantId);
@@ -261,6 +269,8 @@ export function CartProvider({ children }) {
         items,
         discount,
         setDiscount,
+        donation,
+        setDonation,
         customerName,
         setCustomerName,
         customerPhone,

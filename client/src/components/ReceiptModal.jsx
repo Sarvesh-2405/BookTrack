@@ -97,6 +97,12 @@ export default function ReceiptModal({
       y += 14;
     }
 
+    if (Number(sale.donation) > 0) {
+      doc.text('Donation:', 290, y);
+      doc.text(`+Rs.${Number(sale.donation).toFixed(2)}`, right, y, { align: 'right' });
+      y += 14;
+    }
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.text('Total Amount:', 260, y);
@@ -128,6 +134,9 @@ export default function ReceiptModal({
       '',
       ...(Number(sale.discount) > 0
         ? [`Discount: -${formatCurrency(sale.discount, currency)}`]
+        : []),
+      ...(Number(sale.donation) > 0
+        ? [`Donation: +${formatCurrency(sale.donation, currency)}`]
         : []),
       `*Total: ${formatCurrency(sale.totalAmount, currency)}* (${sale.paymentMethod})`,
       '',
@@ -246,6 +255,12 @@ export default function ReceiptModal({
               <div className="flex justify-between text-forest-700">
                 <span>Discount</span>
                 <span>-{formatCurrency(sale.discount, currency)}</span>
+              </div>
+            )}
+            {Number(sale.donation) > 0 && (
+              <div className="flex justify-between text-saffron-700 font-semibold">
+                <span>Donation</span>
+                <span>+{formatCurrency(sale.donation, currency)}</span>
               </div>
             )}
             <div className="flex justify-between text-base font-extrabold text-charcoal pt-1.5 border-t border-surface-border">

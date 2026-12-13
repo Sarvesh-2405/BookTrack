@@ -17,9 +17,9 @@ import { salesApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, getBookCoverUrl } from '../utils/formatters';
+import { formatCurrency } from '../utils/formatters';
 import StockStatusBadge from './StockStatusBadge';
-import BookCoverPlaceholder from './BookCoverPlaceholder';
+import BookCoverImage from './BookCoverImage';
 import ResponsiveDrawer from './ResponsiveDrawer';
 
 const SPEECH_LANGUAGES = [
@@ -546,18 +546,11 @@ export default function VoiceSaleModal({ open, onClose }) {
 
               <div className="flex items-start gap-3">
                 <div className="w-14 h-20 rounded-xl overflow-hidden bg-white border border-cream-200 shrink-0">
-                  {getBookCoverUrl(selectedCandidate.coverImage) ? (
-                    <img
-                      src={getBookCoverUrl(selectedCandidate.coverImage)}
-                      alt={selectedCandidate.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <BookCoverPlaceholder
-                      title={selectedCandidate.title}
-                      language={selectedCandidate.language}
-                    />
-                  )}
+                  <BookCoverImage
+                    coverImage={selectedCandidate.coverImage}
+                    title={selectedCandidate.title}
+                    language={selectedCandidate.language}
+                  />
                 </div>
 
                 <div className="flex-1 min-w-0">
