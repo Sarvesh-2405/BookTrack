@@ -119,7 +119,7 @@ export default function QuickSalePage() {
 
         {/* Category Strip with Framer Motion Sliding Pill */}
         <LayoutGroup id="sale-categories">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="isolate flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
               type="button"
               onClick={() => setCategoryId('')}

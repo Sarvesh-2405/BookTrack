@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Plus, Trash2, Archive, ChevronDown, ChevronUp } from 'lucide-react';
 import { booksApi, categoriesApi } from '../services/api';
 import { notifySyncNeeded } from '../hooks/useLiveSync';
@@ -260,9 +261,9 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
     }
   };
 
-  return (
+  return createPortal(
     <>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[1px] p-0 sm:p-4">
+      <div className="fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[1px] p-0 sm:p-4">
         <div className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-surface-border max-h-[92vh] flex flex-col animate-fade-up">
           <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between shrink-0">
             <div>
@@ -613,6 +614,7 @@ export default function BookFormModal({ open, book, onClose, onSaved }) {
         onConfirm={handleArchive}
         onCancel={() => setConfirmArchive(false)}
       />
-    </>
+    </>,
+    document.body
   );
 }

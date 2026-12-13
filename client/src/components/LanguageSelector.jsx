@@ -9,7 +9,7 @@ export default function LanguageSelector({
   if (!variants || variants.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+    <div className="isolate flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
       {variants.map((variant) => {
         const isSelected = variant.id === selectedVariantId;
         const isOut = variant.stockQuantity <= 0;

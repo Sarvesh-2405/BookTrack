@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, RotateCcw } from 'lucide-react';
 import { salesApi } from '../services/api';
 import { notifySyncNeeded } from '../hooks/useLiveSync';
@@ -63,8 +64,8 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[9995] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
       <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-surface-border p-5 animate-fade-up">
         <div className="flex items-center justify-between pb-3 border-b border-surface-border">
           <div className="flex items-center gap-2">
@@ -147,6 +148,7 @@ export default function ReturnItemsModal({ open, sale, currency = 'INR', onClose
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

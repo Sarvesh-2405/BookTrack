@@ -230,7 +230,7 @@ export default function BooksPage() {
 
       {/* Category Chips (Blinkit/Zepto style horizontal strip with sliding pill) */}
       <LayoutGroup id="books-categories">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
+        <div className="isolate flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
           <button
             type="button"
             onClick={() => {

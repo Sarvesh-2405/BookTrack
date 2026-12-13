@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { X, Printer, Download, RotateCcw, Ban, MessageCircle } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../context/AuthContext';
@@ -154,8 +155,8 @@ export default function ReceiptModal({
 
   const canModify = sale.status === 'COMPLETED' || sale.status === 'PARTIALLY_RETURNED';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
       <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-surface-border max-h-[92vh] flex flex-col animate-fade-up">
         <div className="px-5 py-3.5 border-b border-surface-border flex items-center justify-between no-print">
           <h3 className="text-base font-bold text-charcoal">Sale Receipt</h3>
@@ -350,6 +351,7 @@ export default function ReceiptModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
