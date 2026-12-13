@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import {
   ShoppingBag,
@@ -16,7 +15,6 @@ import {
   X,
   UserCheck,
   HeartHandshake,
-  AlertTriangle,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -60,31 +58,19 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
   } = useCart();
 
   const [submitting, setSubmitting] = useState(false);
-  const [paymentConfirmOpen, setPaymentConfirmOpen] = useState(false);
-  const [paymentWarningOpen, setPaymentWarningOpen] = useState(false);
   const submittingRef = useRef(false);
   const [cartListRef] = useAutoAnimate({ duration: 200 });
   const [showExtras, setShowExtras] = useState(
     Boolean(customerName || customerPhone || Number(discount) > 0)
   );
 
-  const handleRequestCompleteSale = () => {
-    if (submittingRef.current) return;
-    if (items.length === 0) {
-      showToast('Add at least one book to complete the sale.', 'error');
-      return;
-    }
-    setPaymentConfirmOpen(true);
-  };
-
-  const executeSale = async () => {
+  const handleCompleteSale = async () => {
     if (submittingRef.current) return;
     if (items.length === 0) {
       showToast('Add at least one book to complete the sale.', 'error');
       return;
     }
 
-    setPaymentConfirmOpen(false);
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -381,7 +367,7 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
 
             <button
               type="button"
-              onClick={handleRequestCompleteSale}
+              onClick={handleCompleteSale}
               disabled={submitting}
               className="w-full py-3 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 active:scale-[0.99] text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 transition"
             >
@@ -391,90 +377,6 @@ export default function SaleCart({ onSaleCompleted, onClose }) {
           </div>
         </>
       )}
-
-      {/* Payment Confirmation Popup */}
-      {paymentConfirmOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4">
-            <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-surface-border p-5 space-y-4 animate-fade-up">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-saffron-100 text-saffron-700 flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-charcoal">
-                    Have you completed payment?
-                  </h3>
-                  <p className="text-xs text-charcoal-muted mt-1">
-                    Amount:{' '}
-                    <span className="font-bold text-forest-900">
-                      {formatCurrency(totals.finalAmount, shop?.currency)}
-                    </span>{' '}
-                    via <span className="font-bold text-charcoal">{paymentMethod}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentConfirmOpen(false);
-                    setPaymentWarningOpen(true);
-                    showToast('Complete payment first.', 'error');
-                  }}
-                  className="px-4 py-2.5 rounded-xl border border-surface-border text-sm font-semibold text-charcoal hover:bg-gray-50"
-                >
-                  No
-                </button>
-                <button
-                  type="button"
-                  onClick={executeSale}
-                  disabled={submitting}
-                  className="px-4 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-sm font-bold disabled:opacity-60"
-                >
-                  Yes, Completed
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Payment Incomplete Warning Popup */}
-      {paymentWarningOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4">
-            <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-red-200 p-5 space-y-4 animate-fade-up">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-red-700">Complete payment first</h3>
-                  <p className="text-xs text-charcoal-muted mt-1">
-                    Please collect{' '}
-                    <span className="font-bold text-charcoal">
-                      {formatCurrency(totals.finalAmount, shop?.currency)}
-                    </span>{' '}
-                    from the customer before completing the sale.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setPaymentWarningOpen(false)}
-                  className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
-                >
-                  OK
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
     </div>
   );
 }
